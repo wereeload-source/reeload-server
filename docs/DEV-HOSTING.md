@@ -133,4 +133,5 @@ cd reeload-client;       pnpm lint;  pnpm typecheck; pnpm test; pnpm build
 - Supabase pauses an unused free project: resume it from the dashboard.
 - `CHECKIN_TEST_CODE=111111` lets anyone who knows it pass the check-in code screen. Keep real client data out of this environment.
 - The demo logins are public knowledge unless you set `SEED_PASSWORD` (Step 2.5).
+- Existing demo accounts keep their old password when the seed runs again. To give them the current `SEED_PASSWORD`, set `SEED_RESET_PASSWORDS=true` for one deploy, then remove it.
 - WhatsApp, backups and production mode are deliberately left for GO-LIVE.
