@@ -74,10 +74,7 @@ JWT_SECRET=<48+ random characters>
 JWT_REFRESH_SECRET=<a different 48+ random characters>
 HASH_PEPPER=<random, set once and never change>
 FRONTEND_URL=https://<your-app>.vercel.app
-COOKIE_SECURE=true
-COOKIE_SAME_SITE=lax
-ACCESS_TOKEN_TTL=15m
-REFRESH_TOKEN_TTL=7d
+COOKIE_SECURE=true              # cookie SameSite (lax) and token lifetimes (15m / 7d) are the defaults: leave them unset
 TRUST_PROXY=2                   # Render's proxy + Vercel's: confirm in Test 3 below
 CHECKIN_TEST_CODE=111111        # development only: code 111111 always passes the check-in code screen
 R2_ACCOUNT_ID=...  R2_BUCKET=reeload-files  R2_ACCESS_KEY_ID=...  R2_SECRET_ACCESS_KEY=...
@@ -104,7 +101,7 @@ Run these in order on the hosted environment. A test passes only if the whole pa
 2. Sign in as Admin. In the browser tools, the cookies `access_token` and `refresh_token` exist with HttpOnly and Secure, and `document.cookie` shows neither.
 3. Sign in as Sales and check Render's log shows each person's own address (not the same one for everybody). If it shows one address, change `TRUST_PROXY` (try 1, 2, 3) until it does.
 4. Reload the page: still signed in. Sign out: the next page load goes to sign-in.
-5. Silent refresh: set `ACCESS_TOKEN_TTL=60s` on Render once, sign in, wait two minutes, click a menu link. It must load without signing you out. Put it back to `15m`.
+5. Silent refresh: set `ACCESS_TOKEN_TTL=60s` on Render once, sign in, wait two minutes, click a menu link. It must load without signing you out. Delete it again afterwards (the default is `15m`).
 
 **B. One job from start to finish (30 min)** (one browser per role, or sign out between)
 1. **Sales:** New client with an advance and consent, confirm it. The list, search and the filters work.
