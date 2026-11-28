@@ -15,7 +15,7 @@ export const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().positive().default(4000),
   /** The web app's origin(s). CORS allows exactly these; links sent to people use the first one. */
-  FRONTEND_URL: origins.default('http://localhost:3000'),
+  FRONTEND_URL: origins.prefault('http://localhost:3000'),
   /** Set to the number of proxies in front of the API (e.g. 1), or `true`. Leave empty when there is none. */
   TRUST_PROXY: z.string().optional(),
 
@@ -35,7 +35,7 @@ export const envSchema = z.object({
   REFRESH_TOKEN_TTL: z.string().regex(/^\d+[smhd]$/, 'Use a lifetime like 15m or 7d').default('7d'),
 
   /** Sign-in cookies (access_token, refresh_token). COOKIE_SECURE must be true when COOKIE_SAME_SITE is none. */
-  COOKIE_SECURE: bool.default('false'),
+  COOKIE_SECURE: bool.prefault('false'),
   COOKIE_SAME_SITE: z.enum(['strict', 'lax', 'none']).default('lax'),
   COOKIE_DOMAIN: z.string().trim().min(1).optional(),
   COOKIE_PATH: z.string().startsWith('/').default('/'),
