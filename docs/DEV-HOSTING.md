@@ -56,7 +56,7 @@ Both repos need a commit and a push first (nothing is committed yet). Merge or c
 
 ## Step 4: Render (API)
 
-**Fastest way:** the repo has a `render.yaml` blueprint. In Render choose New → Blueprint, pick the `reeload-server` repo, and fill in the four values it asks for (`JWT_SECRET`, `JWT_REFRESH_SECRET`, `HASH_PEPPER`, `FRONTEND_URL`). It creates the API and a free Postgres database with everything else set, and creates the tables on each start, so Steps 2.1 to 2.4 are not needed on this route (Render's free database is deleted after 30 days; use Supabase for anything longer). The manual settings are below if you prefer them.
+**Fastest way:** the repo has a `render.yaml` blueprint. In Render choose New → Blueprint, pick the `reeload-server` repo, and fill in the five values it asks for (`JWT_SECRET`, `JWT_REFRESH_SECRET`, `HASH_PEPPER`, `FRONTEND_URL`, `SEED_PASSWORD`). It creates the API and a free Postgres database with everything else set, and creates the tables and the demo accounts (with your `SEED_PASSWORD`; existing accounts are never overwritten) on each start, so Steps 2.1 to 2.4 are not needed on this route (Render's free database is deleted after 30 days; use Supabase for anything longer). The manual settings are below if you prefer them.
 
 New **Web Service** from the `reeload-server` repo.
 - Root directory: `api`
