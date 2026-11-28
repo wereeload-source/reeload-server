@@ -32,14 +32,9 @@ services:
       # The web app's address, for example https://reeload.vercel.app
       - key: FRONTEND_URL
         sync: false
+      # Sign-in cookies over HTTPS only. (Cookie SameSite, 15m access and 7d refresh lifetimes are the defaults.)
       - key: COOKIE_SECURE
         value: true
-      - key: COOKIE_SAME_SITE
-        value: lax
-      - key: ACCESS_TOKEN_TTL
-        value: 15m
-      - key: REFRESH_TOKEN_TTL
-        value: 7d
       # Render's proxy plus Vercel's. Check the sign-in rate limit sees each person's own address.
       - key: TRUST_PROXY
         value: 2
