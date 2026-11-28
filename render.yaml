@@ -9,8 +9,9 @@ services:
     rootDir: api
     # NODE_ENV=development also makes the install keep devDependencies (the build needs them).
     buildCommand: pnpm install --frozen-lockfile && pnpm build
-    # Creates or updates the tables, then starts the API. Run exactly one instance.
-    startCommand: pnpm db:deploy && pnpm start:prod
+    # Creates or updates the tables, adds the demo accounts (only when SEED_PASSWORD is set, and it never
+    # overwrites an existing account), then starts the API. Run exactly one instance.
+    startCommand: pnpm db:deploy && (if [ -n "$SEED_PASSWORD" ]; then node dist/seed/seed.js || echo "demo seed skipped"; fi) && pnpm start:prod
     healthCheckPath: /health
     envVars:
       - key: NODE_VERSION
@@ -28,6 +29,9 @@ services:
       - key: JWT_REFRESH_SECRET
         sync: false
       - key: HASH_PEPPER
+        sync: false
+      # Password for the demo accounts (admin@, sales@, ops@, accounts@, reelmaker@ reeload.test). Pick your own.
+      - key: SEED_PASSWORD
         sync: false
       # The web app's address, for example https://reeload.vercel.app
       - key: FRONTEND_URL
