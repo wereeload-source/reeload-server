@@ -9,6 +9,8 @@ import { AppModule } from '../app.module.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 
 const DEMO_PASSWORD = process.env.SEED_PASSWORD ?? 'Reeload#2025';
+/** Set SEED_RESET_PASSWORDS=true to also give the existing demo accounts DEMO_PASSWORD (otherwise they are left alone). */
+const RESET = process.env.SEED_RESET_PASSWORDS === 'true';
 
 const USERS = [
   { email: 'admin@reeload.test', fullName: 'Aarav Admin', role: 'admin' },
@@ -25,7 +27,7 @@ try {
   const passwordHash = await hasher.hash(DEMO_PASSWORD);
 
   for (const u of USERS) {
-    const user = await prisma.user.upsert({ where: { email: u.email }, update: {}, create: { ...u, passwordHash } });
+    const user = await prisma.user.upsert({ where: { email: u.email }, update: RESET ? { passwordHash } : {}, create: { ...u, passwordHash } });
     if (u.role === 'reelmaker') {
       await prisma.reelmaker.upsert({ where: { userId: user.id }, update: {}, create: { userId: user.id, kind: 'full_time', baseCity: 'Hyderabad' } });
     }
@@ -42,7 +44,9 @@ try {
       });
     }
   }
-  console.log(`Seeded ${USERS.length} accounts. Password for all: ${DEMO_PASSWORD} (change it before any real use).`);
+  // The password is never printed: logs on a hosted server are readable by more people than the owner.
+  const usingDefault = process.env.SEED_PASSWORD === undefined;
+  console.log(`Seeded ${USERS.length} accounts${RESET ? ' and reset their passwords' : ''}. ${usingDefault ? 'Password: the public default (set SEED_PASSWORD).' : 'Password: SEED_PASSWORD.'}`);
 } finally {
   await app.close();
 }
