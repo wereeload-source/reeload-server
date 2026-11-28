@@ -18,3 +18,5 @@ pnpm start:dev                     # http://localhost:4000
 | `pnpm db:seed` | Demo accounts and sample jobs (dev only) |
 | `pnpm test` | Unit tests (Vitest) |
 | `pnpm test:e2e` | Role-by-role tests against a migrated, seeded database |
+
+The hosted development copy on Render redeploys automatically when `dev` changes under `api/` (see [docs/DEV-HOSTING.md](../docs/DEV-HOSTING.md)).
