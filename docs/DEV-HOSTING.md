@@ -42,7 +42,7 @@ Both repos need a commit and a push first (nothing is committed yet). Merge or c
    $env:SEED_PASSWORD = "<a password only you know>"
    pnpm db:seed
    ```
-   It needs the same env as the API (`DATABASE_URL`, `JWT_SECRET`, `JWT_REFRESH_SECRET`) in `api/.env`. Use a **separate `.env` or inline variables** so your local `.env` keeps pointing at the local database.
+   It needs the same env as the API (`DATABASE_URL`, `JWT_SECRET`, `JWT_REFRESH_SECRET`) in `.env`. Use a **separate `.env` or inline variables** so your local `.env` keeps pointing at the local database.
 
 ## Step 3: Cloudflare R2 (files)
 

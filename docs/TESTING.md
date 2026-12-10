@@ -3,7 +3,6 @@
 Run everything automated, then do the phone checks by hand.
 
 ```bash
-cd api
 pnpm build && pnpm test                    # compile, then unit tests of the pure rules
 pnpm db:migrate && pnpm db:seed && pnpm test:e2e   # every role against the real routes
 SOURCE_URL=... TARGET_URL=... # backup and restore: see docs/GO-LIVE.md
@@ -13,16 +12,16 @@ SOURCE_URL=... TARGET_URL=... # backup and restore: see docs/GO-LIVE.md
 
 | Documentation test | How it is checked | Where |
 |---|---|---|
-| **Access.** Operations and reelmakers never see money | `roles.e2e-spec.ts`: five roles call every route group and must get 200 or 403 exactly as `AccessPolicy` says; Sales sees `agreed_amount` on jobs, Ops never does | `api/test/roles.e2e-spec.ts`, `api/src/access` |
-| **Login and logout.** Wrong password and unknown email look the same; a refresh token works once; logout ends the session on the server | e2e | `api/test/roles.e2e-spec.ts` |
-| **Advance.** Confirming without an advance is refused | Service rule in `jobs.service.ts`; add an e2e case before go-live | `api/src/jobs` |
-| **Double booking.** Overlapping assignments and leave are refused | `booking.service.ts` under an advisory lock; add an e2e case before go-live | `api/src/assign` |
-| **OTP.** Wrong-code limit, expiry, resend limit, cooldown, 5-minute rule | Unit tests at every boundary (59 s / 60 s, 3rd / 4th send, 4th / 5th wrong code, 9:59 / 10:01, 4:59 / 5:00) | `api/src/checkin/checkin.rules.spec.ts` |
+| **Access.** Operations and reelmakers never see money | `roles.e2e-spec.ts`: five roles call every route group and must get 200 or 403 exactly as `AccessPolicy` says; Sales sees `agreed_amount` on jobs, Ops never does | `test/roles.e2e-spec.ts`, `src/access` |
+| **Login and logout.** Wrong password and unknown email look the same; a refresh token works once; logout ends the session on the server | e2e | `test/roles.e2e-spec.ts` |
+| **Advance.** Confirming without an advance is refused | Service rule in `jobs.service.ts`; add an e2e case before go-live | `src/jobs` |
+| **Double booking.** Overlapping assignments and leave are refused | `booking.service.ts` under an advisory lock; add an e2e case before go-live | `src/assign` |
+| **OTP.** Wrong-code limit, expiry, resend limit, cooldown, 5-minute rule | Unit tests at every boundary (59 s / 60 s, 3rd / 4th send, 4th / 5th wrong code, 9:59 / 10:01, 4:59 / 5:00) | `src/checkin/checkin.rules.spec.ts` |
 | **Camera.** Two photos in iPhone Safari and Android Chrome | **By hand**, checklist below | |
-| **Uploads.** Several photos and a large video from Photos; resume after losing the connection; HEIC and HEVC | **By hand**. Request signing is unit tested against AWS's published example | `api/src/uploads/sigv4.spec.ts` |
-| **Download link.** Not before Paid; expires after 7 days; revoked links stop | Unit tests for who may create and link states | `api/src/share/share.rules.spec.ts` |
-| **Deletion.** Raw gone at 10 days, edited at 20 | `retention.service.ts`; check by hand on a dev branch with backdated jobs | `api/src/share` |
-| **Audit.** Entries cannot be edited or deleted | `AuditService` has insert only; nothing else touches the table | `api/src/common/audit.service.ts` |
+| **Uploads.** Several photos and a large video from Photos; resume after losing the connection; HEIC and HEVC | **By hand**. Request signing is unit tested against AWS's published example | `src/uploads/sigv4.spec.ts` |
+| **Download link.** Not before Paid; expires after 7 days; revoked links stop | Unit tests for who may create and link states | `src/share/share.rules.spec.ts` |
+| **Deletion.** Raw gone at 10 days, edited at 20 | `retention.service.ts`; check by hand on a dev branch with backdated jobs | `src/share` |
+| **Audit.** Entries cannot be edited or deleted | `AuditService` has insert only; nothing else touches the table | `src/common/audit.service.ts` |
 
 ## By-hand checks (real phones, real R2 bucket)
 
@@ -41,6 +40,6 @@ Do these on the pilot devices before the first real shoot. Use Meta's test numbe
 
 ## Known gaps
 
-- The API was rewritten to Prisma without being able to install dependencies, so nothing has been compiled or run yet. Run `pnpm install && pnpm build && pnpm test` in `api/` first and fix what the compiler reports.
+- The API was rewritten to Prisma without being able to install dependencies, so nothing has been compiled or run yet. Run `pnpm install && pnpm build && pnpm test` from the repository root first and fix what the compiler reports.
 - The earlier database-level rule tests were removed together with the SQL rules; their cases (advance, double booking, price approval, payments never above the balance, ops cannot see money) now need service or e2e tests. Writing more of those as e2e tests (they run against `pnpm db:local`) is the next testing task.
 - No test has talked to the real Supabase project, a real R2 bucket or the real WhatsApp API (the e2e tests run on a real local Postgres).

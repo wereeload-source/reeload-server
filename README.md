@@ -9,15 +9,15 @@ The frontend lives in [`reeload-client`](https://github.com/wereeload-source/ree
 Everything is TypeScript. The database holds **tables only**; every business rule and every permission lives in the API.
 
 ```
-Next.js client  ->  NestJS API (api/)  ->  Supabase Postgres (through Prisma)
+Next.js client  ->  NestJS API (this repo)  ->  Supabase Postgres (through Prisma)
                     login, roles, rules
 ```
 
 | Concern | Where |
 | --- | --- |
-| Tables and enums | `api/prisma/schema.prisma` (migrations in `api/prisma/migrations`) |
-| Sign-in by httpOnly cookies, sessions, password hashing and reset | `@nestjs/jwt` + `@nestjs/passport` (`passport-jwt`) + `bcryptjs` (`api/src/auth`) |
-| Who may do what | `@nestjs/authorization`: one `AccessPolicy` class, `api/src/access/access.policy.ts`. A route with no rule is refused |
+| Tables and enums | `prisma/schema.prisma` (migrations in `prisma/migrations`) |
+| Sign-in by httpOnly cookies, sessions, password hashing and reset | `@nestjs/jwt` + `@nestjs/passport` (`passport-jwt`) + `bcryptjs` (`src/auth`) |
+| Who may do what | `@nestjs/authorization`: one `AccessPolicy` class, `src/access/access.policy.ts`. A route with no rule is refused |
 | Who sees which rows (reelmakers only their own shoots; money only for Admin, Sales, Accounts) | the services (`jobs`, `money`, `shoots`, ...) |
 | Status changes, audit log, notices | `common/workflow.service.ts`, `audit.service.ts`, `notices.service.ts` (the audit log has no update or delete method) |
 | No double booking, no booking over leave | `assign/booking.service.ts`, under a Postgres advisory lock per reelmaker |
@@ -32,7 +32,6 @@ Next.js client  ->  NestJS API (api/)  ->  Supabase Postgres (through Prisma)
 Needs Node 22+ and pnpm 10. No Docker and no cloud account are needed to develop: `pnpm db:local` runs a real Postgres on your machine.
 
 ```bash
-cd api
 pnpm install                       # also runs `prisma generate`
 cp .env.example .env               # then set DATABASE_URL to the local one below, JWT_SECRET and HASH_PEPPER
 pnpm db:local                      # terminal 1: Postgres on 127.0.0.1:54329 (leave it running)
@@ -41,16 +40,17 @@ pnpm db:seed                       # five demo accounts and three sample jobs. N
 pnpm start:dev                     # http://localhost:4000   (GET /health)
 ```
 
-File uploads and check-in photos work locally too: `pnpm storage:local` (terminal 3) runs an S3-compatible stand-in for R2 on `http://127.0.0.1:9100`, with files in `api/.local-storage`. Set `R2_ENDPOINT=http://127.0.0.1:9100`, `R2_ACCESS_KEY_ID=local` and `R2_SECRET_ACCESS_KEY=local-secret` in `api/.env`. It checks signatures and answers CORS like the real R2 rule. The API refuses to start in production with `R2_ENDPOINT` set.
+File uploads and check-in photos work locally too: `pnpm storage:local` (terminal 3) runs an S3-compatible stand-in for R2 on `http://127.0.0.1:9100`, with files in `.local-storage`. Set `R2_ENDPOINT=http://127.0.0.1:9100`, `R2_ACCESS_KEY_ID=local` and `R2_SECRET_ACCESS_KEY=local-secret` in `.env`. It checks signatures and answers CORS like the real R2 rule. The API refuses to start in production with `R2_ENDPOINT` set.
 
 Demo logins (password `Reeload#2025`, or `SEED_PASSWORD`): `admin@`, `sales@`, `ops@`, `accounts@`, `reelmaker@` `reeload.test`. **Do not seed production.**
 
 Production runs on **Supabase Postgres**: see [docs/GO-LIVE.md](docs/GO-LIVE.md) for the exact steps (connection strings, SSL certificate, locking down Supabase's Data API, WhatsApp and R2).
 
+The hosted development copy on Render redeploys automatically when `dev` changes (see [docs/DEV-HOSTING.md](docs/DEV-HOSTING.md)).
+
 ### Test it
 
 ```bash
-cd api
 pnpm lint && pnpm build            # oxlint (type-aware) and a full type-check
 pnpm test                          # unit tests: check-in rules, signing, share links, ledger, time, job codes, throttling
 pnpm test:e2e                      # every role against the real routes (needs the migrated, seeded database)
@@ -99,7 +99,7 @@ All routes except `/health`, the `/auth/login`, `/auth/refresh`, `/auth/logout` 
 | `POST /jobs` | admin, sales | Client (matched by phone) + job + amount + advance + optional confirm, all or nothing |
 | `PATCH /jobs/:id`, `PUT /jobs/:id/amount` | admin, sales | Edit details / set the agreed amount before confirmation |
 | `POST /jobs/:id/confirm` | admin, sales | Refused without consent and an advance |
-| `POST /jobs/:id/reschedule` | admin, sales, ops | Moves the booking; unassigns the reelmaker if they are no longer free |
+| `POST /jobs/:id/reschedule` | admin, sales, ops | Moves every live booking on the job; a reelmaker who is no longer free is released (the others move) |
 | `GET /clients/lookup?phone=` | admin, sales | Repeat client by phone |
 | `GET /jobs/:id/summary`, `POST /jobs/:id/advance` | admin, sales (+accounts read) | Agreed, approved changes, advance, received, balance |
 | `POST /jobs/:id/price-changes`, `GET /price-changes`, `POST /price-changes/:id/decision` | sales request, admin decides | Price changes need Admin approval |
@@ -111,7 +111,8 @@ All routes except `/health`, the `/auth/login`, `/auth/refresh`, `/auth/logout` 
 |---|---|---|
 | `GET /assign/queue` | admin, ops | Unassigned confirmed jobs, soonest first; `flagged` inside 48 h (setting `unassigned_flag_hours`); declined/dropped jobs return with the reason; plus jobs awaiting a reply |
 | `GET /jobs/:id/candidates` | admin, ops | Active reelmakers as `free`, `busy` or `leave` for that job's time, same-city first |
-| `POST /jobs/:id/assign` | admin, ops | Assign or reassign; refused on leave, on overlap (checked under a per-reelmaker lock) or wrong job state |
+| `POST /jobs/:id/assign` | admin, ops | `{reelmaker_id, replace?, reason?}`. Adds a reelmaker alongside those already booked on the job (one job can have several); `replace: true` cancels the live bookings first (a reassignment). Refused if the same reelmaker is already booked on the job, on leave, on overlap (checked under a per-reelmaker lock) or wrong job state |
+| `POST /assignments/:id/cancel` | admin, ops | `{reason}`: removes one reelmaker from a job; the others stay booked and the job status follows the bookings that remain |
 | `GET /reelmakers` | admin, ops, sales | Reelmaker list |
 | `GET/POST /leave`, `DELETE /leave/:id` | admin, ops | Leave; refused over a booked shoot |
 | `GET /notifications`, `POST /notifications/:id/read`, `POST /notifications/read-all` | any | Own in-app notices and unread count |
@@ -141,7 +142,7 @@ Codes are stored only as a salted hash (`HASH_PEPPER`). Without `WHATSAPP_TOKEN`
 
 ### Step 6: uploads (Cloudflare R2)
 
-Set `R2_ACCOUNT_ID`, `R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` in `api/.env`. The bucket stays private. Add a CORS rule allowing `PUT` from the app's origin and exposing the `ETag` header (multipart uploads need it).
+Set `R2_ACCOUNT_ID`, `R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` in `.env`. The bucket stays private. Add a CORS rule allowing `PUT` from the app's origin and exposing the `ETag` header (multipart uploads need it).
 
 | Route | Roles | What it does |
 |---|---|---|

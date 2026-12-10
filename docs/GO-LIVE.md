@@ -11,13 +11,13 @@ Supabase is used **only as the Postgres database**. Sign-in, permissions and eve
 
 1. Create a project at supabase.com. Pick the region closest to your users (for India: Mumbai, `ap-south-1`). Save the **database password** in a password manager.
 2. **Connection strings**: open the project and click **Connect** at the top.
-   - **Transaction pooler** (port **6543**) → `DATABASE_URL` in `api/.env`.
+   - **Transaction pooler** (port **6543**) → `DATABASE_URL` in `.env`.
    - **Session pooler** (port **5432**) → `DIRECT_URL` (used only by migrations).
    - Replace `[YOUR-PASSWORD]` in both, and keep `?sslmode=require` at the end.
 3. **SSL certificate** (recommended): Project Settings → Database → SSL Configuration → **Download certificate**. Put its contents in `DATABASE_CA_CERT` on one line, writing `\n` where the lines break. The API then refuses to talk to anything that is not your database.
 4. On the same page, turn on **Enforce SSL**.
 5. **Data API**: Project Settings → Data API. Reeload does not use it, so **turn it off**. If you leave it on, the `lock_down_data_api` migration has already turned on row level security and removed access for the `anon` and `authenticated` roles, so the public anon key cannot read any table. Turning it off is still the safest choice.
-6. Create the tables from your computer: `cd api && pnpm db:deploy` (with `DIRECT_URL` set). **Never run `pnpm db:seed` on production.**
+6. Create the tables from your computer: `pnpm db:deploy` (with `DIRECT_URL` set). **Never run `pnpm db:seed` on production.**
 7. Backups: the free plan keeps no backups you can download. Use the daily `scripts/backup.sh` (below), or the Pro plan's point-in-time recovery, before real data goes in.
 
 ## 2. WhatsApp (check-in codes)
@@ -56,7 +56,7 @@ The API sends the 6-digit check-in code to the on-site contact through the **Wha
 ## 5. First production setup
 
 1. `pnpm db:deploy` against Supabase (no seed).
-2. Create the first Admin with a one-off script (copy `api/src/seed/seed.ts`, keep only the admin, use a strong password), run it once, then delete it.
+2. Create the first Admin with a one-off script (copy `src/seed/seed.ts`, keep only the admin, use a strong password), run it once, then delete it.
 3. Sign in as Admin and create the real users. Reelmakers need a base city.
 4. Review Settings: retention (raw 10, edited 20), link days 7, raw deadline 24 h, edited deadline 3 days, 48 h flag.
 5. Schedule the daily backup (below) and run the restore drill once.

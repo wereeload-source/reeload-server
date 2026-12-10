@@ -6,7 +6,6 @@ services:
     runtime: node
     plan: free
     region: singapore
-    rootDir: api
     # NODE_ENV=development also makes the install keep devDependencies (the build needs them).
     buildCommand: pnpm install --frozen-lockfile && pnpm build
     # Creates or updates the tables, adds the demo accounts (only when SEED_PASSWORD is set, and it never
