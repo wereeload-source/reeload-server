@@ -4,6 +4,7 @@
  */
 import 'dotenv/config';
 import { NestFactory } from '@nestjs/core';
+import { DEFAULT_PASSWORD } from '../auth/default-password.js';
 import { Passwords } from '../auth/passwords.js';
 import { AppModule } from '../app.module.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -36,12 +37,14 @@ try {
   const prisma = app.get(PrismaService);
   const hasher = app.get(Passwords);
   const passwordHash = await hasher.hash(DEMO_PASSWORD);
+  // Seeded with the starting password, an account must choose its own like any new one.
+  const mustChangePassword = DEMO_PASSWORD === DEFAULT_PASSWORD;
 
   for (const u of USERS) {
     const user = await prisma.user.upsert({
       where: { email: u.email },
-      update: RESET ? { passwordHash } : {},
-      create: { ...u, passwordHash },
+      update: RESET ? { passwordHash, mustChangePassword } : {},
+      create: { ...u, passwordHash, mustChangePassword },
     });
     if (u.role === 'reelmaker') {
       await prisma.reelmaker.upsert({

@@ -1,6 +1,12 @@
 import { z } from 'zod';
+import { DEFAULT_PASSWORD } from './default-password.js';
 
 const password = z.string().min(8, 'Use at least 8 characters').max(200);
+/** A password the person picks for themselves. */
+const ownPassword = password.refine(
+  (value) => value !== DEFAULT_PASSWORD,
+  'Choose a password of your own, not the starting one',
+);
 
 export const Login = z.strictObject({
   loginType: z.enum(['EMAIL_PASSWORD', 'PHONE_PASSWORD']),
@@ -10,7 +16,7 @@ export const Login = z.strictObject({
 
 export const ChangePassword = z.strictObject({
   current_password: z.string().min(1).max(200),
-  new_password: password,
+  new_password: ownPassword,
 });
 
 /** Only WhatsApp codes for now; email links come with email sending. */
@@ -29,7 +35,7 @@ export const VerifyResetOtp = z.strictObject({
 
 export const ResetPasswordInput = z
   .strictObject({
-    newPassword: password,
+    newPassword: ownPassword,
     token: z
       .string()
       .trim()

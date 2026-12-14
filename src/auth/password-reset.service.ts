@@ -166,7 +166,7 @@ export class PasswordResetService {
         throw new UnauthorizedException('Invalid or expired reset ticket');
       await tx.user.update({
         where: { id: row.userId },
-        data: { passwordHash },
+        data: { passwordHash, mustChangePassword: false },
       });
       await tx.session.deleteMany({ where: { userId: row.userId } });
     });

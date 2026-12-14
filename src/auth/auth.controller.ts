@@ -32,7 +32,7 @@ import {
 } from './auth.schemas.js';
 import { AuthService } from './auth.service.js';
 import { AuthCookies, REFRESH_COOKIE } from './cookies.js';
-import { CurrentUser, Public } from './decorators.js';
+import { BeforePasswordChange, CurrentUser, Public } from './decorators.js';
 import { PasswordResetService } from './password-reset.service.js';
 import { SessionsService } from './sessions.service.js';
 
@@ -55,6 +55,7 @@ const profile = (u: AuthUser) => ({
   phone: u.phone,
   role: u.role,
   active: u.active,
+  mustReset: u.mustChangePassword,
 });
 
 /**
@@ -114,6 +115,7 @@ export class AuthController {
 
   @Get('auth/me')
   @Can.Anyone()
+  @BeforePasswordChange()
   async me(@CurrentUser() user: AuthUser) {
     return profile(await this.auth.me(user.id));
   }
@@ -121,6 +123,7 @@ export class AuthController {
   /** Same as /auth/me, kept for older callers. */
   @Get('me')
   @Can.Anyone()
+  @BeforePasswordChange()
   async meAlias(@CurrentUser() user: AuthUser) {
     return profile(await this.auth.me(user.id));
   }
@@ -156,6 +159,7 @@ export class AuthController {
   /** Changes the password and signs out every device, this one included. */
   @Post('auth/password')
   @Can.Anyone()
+  @BeforePasswordChange()
   @HttpCode(200)
   async changePassword(
     @CurrentUser() user: AuthUser,

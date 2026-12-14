@@ -4,6 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { DEFAULT_PASSWORD } from '../auth/default-password.js';
 import { Passwords } from '../auth/passwords.js';
 import { SessionsService } from '../auth/sessions.service.js';
 import { Prisma } from '../generated/prisma/client.js';
@@ -62,13 +63,16 @@ export class UsersService {
   }
 
   async create(admin: AuthUser, body: CreateUserInput) {
-    const passwordHash = await this.passwords.hash(body.password);
+    const passwordHash = await this.passwords.hash(
+      body.password ?? DEFAULT_PASSWORD,
+    );
     try {
       const id = await this.prisma.$transaction(async (tx) => {
         const user = await tx.user.create({
           data: {
             email: body.email,
             passwordHash,
+            mustChangePassword: true,
             fullName: body.full_name,
             phone: body.phone ?? null,
             role: body.role,
@@ -167,7 +171,7 @@ export class UsersService {
     const passwordHash = await this.passwords.hash(password);
     const done = await this.prisma.user.updateMany({
       where: { id },
-      data: { passwordHash },
+      data: { passwordHash, mustChangePassword: true },
     });
     if (!done.count) throw new NotFoundException('User not found');
     await this.audit.record(

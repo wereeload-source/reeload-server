@@ -96,6 +96,8 @@ model User {
   id           String   @id @default(uuid()) @db.Uuid
   email        String   @unique
   passwordHash String
+  /// Somebody else chose the password: nothing but choosing a new one is allowed until they do.
+  mustChangePassword Boolean @default(false)
   fullName     String
   /// Unique so people can sign in or reset a password by phone (WhatsApp).
   phone        String?   @unique

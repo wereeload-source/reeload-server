@@ -15,6 +15,7 @@ export interface AuthUser {
   phone: string | null;
   role: Role;
   active: boolean;
+  mustChangePassword: boolean;
 }
 
 export const JOB_STATUSES = [
