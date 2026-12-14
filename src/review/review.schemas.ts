@@ -42,9 +42,6 @@ export type ExtraTimeQueryInput = z.infer<typeof ExtraTimeQuery>;
 export type DecideExtraTimeInput = z.infer<typeof DecideExtraTime>;
 export type HoursDetailQueryInput = z.infer<typeof HoursDetailQuery>;
 export const ReviewQuery = z.object({
-  /** only jobs with something overdue */
-  overdue: z
-    .enum(['true', 'false'])
-    .optional()
-    .transform((v) => v === 'true'),
+  /** The tab on Files and review. */
+  view: z.enum(['ready', 'overdue', 'released']).default('ready'),
 });

@@ -10,6 +10,17 @@ export const DayQuery = z.object({
     .optional(),
 });
 
+const isoDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD');
+
+/** Both ends are IST dates and both are included. */
+export const BoardQuery = z
+  .object({ from: isoDay, to: isoDay })
+  .refine((o) => o.to >= o.from, 'The end must not be before the start')
+  .refine(
+    (o) => Date.parse(o.to) - Date.parse(o.from) <= 62 * 86_400_000,
+    'Ask for at most two months',
+  );
+
 export const AuditQuery = z.object({
   entity: z.string().trim().max(40).optional(),
   action: z.string().trim().max(60).optional(),
@@ -20,4 +31,5 @@ export const AuditQuery = z.object({
 
 export type MonthQueryInput = z.infer<typeof MonthQuery>;
 export type DayQueryInput = z.infer<typeof DayQuery>;
+export type BoardQueryInput = z.infer<typeof BoardQuery>;
 export type AuditQueryInput = z.infer<typeof AuditQuery>;

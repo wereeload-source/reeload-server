@@ -146,6 +146,9 @@ model Client {
   phone       String   @unique // repeat clients are matched by phone
   whatsapp    String?
   city        String?
+  contactName String?
+  address     String?
+  mapsUrl     String?
   createdById String?  @db.Uuid
   createdAt   DateTime @default(now()) @db.Timestamptz()
 
@@ -162,6 +165,7 @@ model Job {
   client             Client    @relation(fields: [clientId], references: [id])
   status             JobStatus @default(draft)
   city               String
+  area               String?
   address            String?
   mapsUrl            String?
   startsAt           DateTime? @db.Timestamptz()

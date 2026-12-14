@@ -38,6 +38,12 @@ export class AccessPolicy {
   lookupClient(u: AuthUser | null) {
     return has(u, 'admin', 'sales');
   }
+  viewClients(u: AuthUser | null) {
+    return has(u, 'admin', 'sales');
+  }
+  manageClients(u: AuthUser | null) {
+    return has(u, 'admin', 'sales');
+  }
   recordAdvance(u: AuthUser | null) {
     return has(u, 'admin', 'sales');
   }

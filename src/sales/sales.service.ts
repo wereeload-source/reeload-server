@@ -4,9 +4,11 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { AuditService } from '../common/audit.service.js';
+import { findClientByPhone, phoneDigits } from '../common/client-phone.js';
 import { jobCode } from '../common/job-code.js';
+import type { Prisma } from '../generated/prisma/client.js';
 import { NoticesService } from '../common/notices.service.js';
-import { istDayRange, istToday } from '../common/time.js';
+import { istDate, istDayRange, istToday } from '../common/time.js';
 import type { AuthUser } from '../common/types.js';
 import { MoneyService } from '../money/money.service.js';
 import { TX_OPTIONS } from '../prisma/db.js';
@@ -18,6 +20,8 @@ import type {
   RecordAdvanceInput,
   RequestPriceChangeInput,
 } from './sales.schemas.js';
+
+const DAY = 86_400_000;
 
 @Injectable()
 export class SalesService {
@@ -38,12 +42,19 @@ export class SalesService {
       if (!job) throw new NotFoundException('Job not found');
       if (job.status === 'cancelled')
         throw new BadRequestException('This job is cancelled');
+      const today = istToday();
+      if (body.paid_on && body.paid_on > today)
+        throw new BadRequestException('The payment date is in the future');
+      const reference = body.reference?.trim() || null;
       const payment = await tx.payment.create({
         data: {
           jobId,
           amount: body.amount,
           method: body.method,
-          reference: body.reference?.trim() || null,
+          reference,
+          ...(body.paid_on && body.paid_on < today
+            ? { receivedAt: new Date(`${body.paid_on}T12:00:00+05:30`) }
+            : {}),
           isAdvance: true,
           recordedById: user.id,
         },
@@ -52,6 +63,8 @@ export class SalesService {
         jobId,
         amount: body.amount,
         isAdvance: true,
+        method: body.method,
+        reference,
       });
       await this.money.settleIfPaid(tx, jobId);
       return { payment, summary: await this.money.accountRow(tx, jobId) };
@@ -165,34 +178,82 @@ export class SalesService {
         delta: row.delta,
       });
       await this.money.settleIfPaid(tx, row.jobId);
+      if (row.requestedById) {
+        const job = await tx.job.findUniqueOrThrow({
+          where: { id: row.jobId },
+          select: { number: true, client: { select: { name: true } } },
+        });
+        await this.notices.toUser(
+          tx,
+          row.requestedById,
+          approve ? 'Price change approved' : 'Price change rejected',
+          `${jobCode(job.number)} · ${job.client.name}`,
+          `/jobs/view?id=${row.jobId}`,
+        );
+      }
       return row;
     }, TX_OPTIONS);
   }
 
-  logContact(user: AuthUser, body: LogContactInput) {
-    return this.prisma.contactLog.create({
-      data: {
-        salespersonId: user.id,
-        clientId: body.client_id ?? null,
-        clientName: body.client_name.trim(),
-        phone: body.phone?.trim() || null,
-        outcome: body.outcome,
-        note: body.note?.trim() || null,
-      },
-    });
+  /** Logs a call. A new phone number also creates the client, so later jobs and calls link up. */
+  async logContact(user: AuthUser, body: LogContactInput) {
+    const phone = phoneDigits(body.phone) || null;
+    const name = body.client_name.trim();
+    return this.prisma.$transaction(async (tx) => {
+      let clientId = body.client_id ?? null;
+      if (!clientId && phone && phone.length >= 10) {
+        const client =
+          (await findClientByPhone(tx, phone)) ??
+          (await tx.client.create({
+            data: {
+              name,
+              phone,
+              whatsapp: phone,
+              city: body.city?.trim() || null,
+              createdById: user.id,
+            },
+          }));
+        clientId = client.id;
+      }
+      return tx.contactLog.create({
+        data: {
+          salespersonId: user.id,
+          clientId,
+          clientName: name,
+          phone,
+          outcome: body.outcome,
+          note: body.note?.trim() || null,
+        },
+      });
+    }, TX_OPTIONS);
   }
 
-  /** The day's calls plus per-salesperson counts. Sales see their own; Admin sees everyone's. */
+  /** Calls in the chosen days, today against yesterday, and counts per salesperson. Sales see their own. */
   async contacts(user: AuthUser, q: ContactQueryInput) {
     const date = q.date ?? istToday();
-    const { from, to } = istDayRange(date);
-    const where = {
-      createdAt: { gte: new Date(from), lt: new Date(to) },
-      ...(user.role === 'admin' ? {} : { salespersonId: user.id }),
+    const end = istDayRange(date).to;
+    const from = new Date(new Date(end).getTime() - q.days * DAY);
+    const mine: Prisma.ContactLogWhereInput =
+      user.role === 'admin' ? {} : { salespersonId: user.id };
+    const where: Prisma.ContactLogWhereInput = {
+      ...mine,
+      createdAt: { gte: from, lt: new Date(end) },
     };
-    const [items, all] = await Promise.all([
+    const digits = phoneDigits(q.q);
+    const [items, all, today, yesterday] = await Promise.all([
       this.prisma.contactLog.findMany({
-        where,
+        where: {
+          ...where,
+          ...(q.outcome ? { outcome: q.outcome } : {}),
+          ...(q.q
+            ? {
+                OR: [
+                  { clientName: { contains: q.q, mode: 'insensitive' } },
+                  ...(digits ? [{ phone: { contains: digits } }] : []),
+                ],
+              }
+            : {}),
+        },
         orderBy: { createdAt: 'desc' },
         take: q.limit,
         include: { salesperson: { select: { fullName: true } } },
@@ -205,6 +266,8 @@ export class SalesService {
           salesperson: { select: { fullName: true } },
         },
       }),
+      this.dayStats(mine, istToday()),
+      this.dayStats(mine, istDate(new Date(Date.now() - DAY))),
     ]);
     const counts = new Map<
       string,
@@ -232,13 +295,48 @@ export class SalesService {
       if (c.outcome === 'follow_up') row.followUps++;
       counts.set(c.salespersonId, row);
     }
+    const clientIds = [
+      ...new Set(items.flatMap((c) => (c.clientId ? [c.clientId] : []))),
+    ];
+    const jobs = await this.prisma.job.findMany({
+      where: { clientId: { in: clientIds }, status: { not: 'cancelled' } },
+      select: { id: true, number: true, clientId: true, createdAt: true },
+      orderBy: { createdAt: 'asc' },
+    });
     return {
       date,
+      today,
+      yesterday,
       counts: [...counts.values()],
-      items: items.map(({ salesperson, ...c }) => ({
-        ...c,
-        salespersonName: salesperson.fullName,
-      })),
+      items: items.map(({ salesperson, ...c }) => {
+        const theirs = jobs.filter((j) => j.clientId === c.clientId);
+        const booked = theirs.find((j) => j.createdAt >= c.createdAt);
+        return {
+          ...c,
+          salespersonName: salesperson.fullName,
+          clientJobs: theirs.length,
+          job: booked ? { id: booked.id, code: jobCode(booked.number) } : null,
+        };
+      }),
+    };
+  }
+
+  private async dayStats(mine: Prisma.ContactLogWhereInput, date: string) {
+    const { from, to } = istDayRange(date);
+    const rows = await this.prisma.contactLog.groupBy({
+      by: ['outcome'],
+      where: {
+        ...mine,
+        createdAt: { gte: new Date(from), lt: new Date(to) },
+      },
+      _count: { _all: true },
+    });
+    const of = (outcome: string) =>
+      rows.find((r) => r.outcome === outcome)?._count._all ?? 0;
+    return {
+      spoken: rows.reduce((sum, r) => sum + r._count._all, 0),
+      approved: of('approved'),
+      rejected: of('rejected'),
     };
   }
 }

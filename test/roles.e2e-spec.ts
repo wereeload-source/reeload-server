@@ -35,7 +35,10 @@ const ACCESS: [string, Role[]][] = [
   ['/dashboard', ['admin']],
   ['/audit', ['admin']],
   ['/jobs', ['admin', 'sales', 'ops']],
+  ['/jobs/counts', ['admin', 'sales', 'ops']],
+  ['/calendar/board?from=2026-12-01&to=2026-12-31', ['admin', 'sales', 'ops']],
   ['/contacts', ['admin', 'sales']],
+  ['/clients', ['admin', 'sales']],
   ['/price-changes', ['admin', 'sales']],
   ['/ledger', ['admin', 'accounts', 'sales']],
   ['/ledger.csv', ['admin', 'accounts']],
@@ -69,12 +72,10 @@ describe('cookie sign-in and role access (e2e)', () => {
   const http = () => request(app.getHttpServer());
   /** Cookies for a brand-new session, made directly: only the login tests use the rate-limited HTTP login. */
   const sessionFor = async (email: string): Promise<string[]> => {
-    const user = await app
-      .get(PrismaService)
-      .user.findUniqueOrThrow({
-        where: { email },
-        select: { id: true, email: true },
-      });
+    const user = await app.get(PrismaService).user.findUniqueOrThrow({
+      where: { email },
+      select: { id: true, email: true },
+    });
     const t = await app
       .get(SessionsService)
       .start(user, { ipAddress: '10.0.0.9', userAgent: 'e2e' });
@@ -155,12 +156,10 @@ describe('cookie sign-in and role access (e2e)', () => {
     });
 
     it('stores passwords as bcrypt: the old scrypt hashes are upgraded on first sign-in', async () => {
-      const row = await app
-        .get(PrismaService)
-        .user.findUniqueOrThrow({
-          where: { email: USERS.admin },
-          select: { passwordHash: true },
-        });
+      const row = await app.get(PrismaService).user.findUniqueOrThrow({
+        where: { email: USERS.admin },
+        select: { passwordHash: true },
+      });
       expect(row.passwordHash).toMatch(/^\$2[aby]\$10\$/);
     });
 
@@ -238,6 +237,62 @@ describe('cookie sign-in and role access (e2e)', () => {
       ).toBe(true);
       for (const j of ops.body.data.items)
         expect(j.agreed_amount ?? null).toBeNull();
+    });
+
+    it('matches clients by phone across the contact log, the client list and new jobs', async () => {
+      const phone = `9${String(Date.now()).slice(-9)}`;
+      const name = `E2E Cafe ${phone}`;
+      const call = await agents.sales
+        .post('/contacts')
+        .send({ client_name: name, phone, outcome: 'approved' })
+        .expect(201);
+      const clientId = call.body.data.client_id as string;
+      expect(clientId).toBeTruthy();
+
+      await agents.sales
+        .post('/clients')
+        .send({ name: 'Someone else', phone: `+91 ${phone}` })
+        .expect(409);
+      await agents.ops
+        .post('/clients')
+        .send({ name, phone: '9000000001' })
+        .expect(403);
+
+      const job = await agents.sales
+        .post('/jobs')
+        .send({
+          client: { name, phone },
+          job: { city: 'Hyderabad' },
+          agreed_amount: 18000,
+        })
+        .expect(201);
+      await agents.sales
+        .post(`/jobs/${job.body.data.id}/advance`)
+        .send({ amount: 10000, method: 'upi', reference: 'UTR-E2E' })
+        .expect(201);
+
+      const client = await agents.sales.get(`/clients/${clientId}`).expect(200);
+      expect(client.body.data.total_jobs).toBe(1);
+      expect(client.body.data.balance_due).toBe(8000);
+
+      const list = await agents.sales.get(`/clients?q=${phone}`).expect(200);
+      expect(list.body.data.items).toHaveLength(1);
+
+      const log = await agents.sales
+        .get(`/contacts?q=${phone}&outcome=approved`)
+        .expect(200);
+      expect(log.body.data.items[0].job.id).toBe(job.body.data.id);
+      expect(log.body.data.today.approved).toBeGreaterThan(0);
+
+      const sales = await agents.sales
+        .get(`/jobs/${job.body.data.id}/activity`)
+        .expect(200);
+      expect(JSON.stringify(sales.body)).toContain('Ref UTR-E2E');
+      const ops = await agents.ops
+        .get(`/jobs/${job.body.data.id}/activity`)
+        .expect(200);
+      expect(JSON.stringify(ops.body)).not.toContain('UTR-E2E');
+      await agents.ops.get('/jobs?view=pending_approval').expect(400);
     });
 
     it('never sends a password hash', async () => {
@@ -415,12 +470,10 @@ describe('cookie sign-in and role access (e2e)', () => {
 
     it('stores the refresh token only as a hash', async () => {
       const refresh = valueOf(await sessionFor(USERS.sales), 'refresh_token')!;
-      const rows = await app
-        .get(PrismaService)
-        .session.findMany({
-          where: { user: { email: USERS.sales } },
-          select: { refreshTokenHash: true },
-        });
+      const rows = await app.get(PrismaService).session.findMany({
+        where: { user: { email: USERS.sales } },
+        select: { refreshTokenHash: true },
+      });
       expect(rows.some((r) => r.refreshTokenHash === refresh)).toBe(false);
       expect(rows.every((r) => /^\$2[aby]\$/.test(r.refreshTokenHash))).toBe(
         true,
@@ -472,16 +525,14 @@ describe('cookie sign-in and role access (e2e)', () => {
         expect(codes).toHaveLength(1);
         expect(codes[0]).toMatch(/^\d{6}$/);
         expect(JSON.stringify(real.body)).not.toContain(codes[0]);
-        const rows = await app
-          .get(PrismaService)
-          .verificationToken.findMany({
-            where: {
-              user: { email: USERS.reelmaker },
-              purpose: 'PASSWORD_RESET',
-            },
-            orderBy: { createdAt: 'desc' },
-            take: 1,
-          });
+        const rows = await app.get(PrismaService).verificationToken.findMany({
+          where: {
+            user: { email: USERS.reelmaker },
+            purpose: 'PASSWORD_RESET',
+          },
+          orderBy: { createdAt: 'desc' },
+          take: 1,
+        });
         expect(rows[0].tokenHash).toMatch(/^[0-9a-f]{64}$/);
         expect(rows[0].tokenHash).not.toBe(codes[0]);
       });
@@ -551,14 +602,12 @@ describe('cookie sign-in and role access (e2e)', () => {
         expect(again.body.message).toBe('Invalid or expired reset ticket');
         await http().get('/auth/me').set('Cookie', sessionCookie).expect(401);
         await login(USERS.reelmaker).expect(200);
-        const notice = await app
-          .get(PrismaService)
-          .notification.findFirst({
-            where: {
-              user: { email: USERS.reelmaker },
-              title: 'Your password was changed',
-            },
-          });
+        const notice = await app.get(PrismaService).notification.findFirst({
+          where: {
+            user: { email: USERS.reelmaker },
+            title: 'Your password was changed',
+          },
+        });
         expect(notice).not.toBeNull();
       });
 

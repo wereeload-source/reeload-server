@@ -6,6 +6,8 @@ import type { AuthUser } from '../common/types.js';
 import { SettingsService } from '../settings/settings.service.js';
 import {
   AuditQuery,
+  BoardQuery,
+  type BoardQueryInput,
   DayQuery,
   MonthQuery,
   type AuditQueryInput,
@@ -31,6 +33,12 @@ export class InsightsController {
   @Can(AccessPolicy, 'viewCalendar')
   day(@Query({ schema: DayQuery }) q: DayQueryInput) {
     return this.insights.calendarDay(q);
+  }
+
+  @Get('calendar/board')
+  @Can(AccessPolicy, 'viewCalendar')
+  board(@Query({ schema: BoardQuery }) q: BoardQueryInput) {
+    return this.insights.calendarBoard(q);
   }
 
   @Get('me/calendar')

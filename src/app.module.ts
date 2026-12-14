@@ -9,6 +9,7 @@ import { AccessPolicy } from './access/access.policy.js';
 import { AssignModule } from './assign/assign.module.js';
 import { AuthModule } from './auth/auth.module.js';
 import { CheckinModule } from './checkin/checkin.module.js';
+import { ClientsModule } from './clients/clients.module.js';
 import { ApiErrorFilter } from './common/api-error.filter.js';
 import { CommonModule } from './common/common.module.js';
 import { SnakeCaseInterceptor } from './common/snake-case.interceptor.js';
@@ -62,6 +63,8 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     UsersModule,
     JobsModule,
     SalesModule,
+    // After JobsModule, so clients/lookup is matched before clients/:id.
+    ClientsModule,
     AssignModule,
     NotificationsModule,
     ShootsModule,
