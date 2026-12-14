@@ -41,7 +41,7 @@ const REVIEW_SELECT = {
   assignments: {
     where: { status: 'accepted' },
     take: 1,
-    select: { reelmaker: { select: { fullName: true } } },
+    select: { reelmakerId: true, reelmaker: { select: { fullName: true } } },
   },
 } satisfies Prisma.JobSelect;
 
@@ -116,6 +116,7 @@ export class ReviewService {
         uploadedAt: uploaded ? new Date(uploaded) : null,
         rawDeletesAt: new Date(j.startsAt!.getTime() + rawKeep * 86_400_000),
         reelmaker: j.assignments[0]?.reelmaker.fullName ?? null,
+        reelmakerId: j.assignments[0]?.reelmakerId ?? null,
         rawOverdue: awaiting && rawFiles === 0 && rawDue.getTime() < now,
         editedOverdue:
           awaiting && editedFiles === 0 && editedDue.getTime() < now,

@@ -86,7 +86,12 @@ export class BookingService {
         endsAt: { gt: w.start },
         ...(exceptJobId ? { jobId: { not: exceptJobId } } : {}),
       },
-      select: { id: true, job: { select: { number: true } } },
+      select: {
+        id: true,
+        startsAt: true,
+        endsAt: true,
+        job: { select: { number: true } },
+      },
     });
   }
 }

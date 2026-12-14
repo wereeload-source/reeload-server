@@ -47,6 +47,19 @@ const MONTHS = [
   'Dec',
 ];
 
+/** "19 Dec" in Indian time. */
+export const istDayMonth = (instant: Date): string => {
+  const t = new Date(instant.getTime() + IST_OFFSET_MS);
+  return `${t.getUTCDate()} ${MONTHS[t.getUTCMonth()]}`;
+};
+
+/** "9:30 AM" in Indian time. */
+export function istClock(instant: Date): string {
+  const t = new Date(instant.getTime() + IST_OFFSET_MS);
+  const h = t.getUTCHours();
+  return `${h % 12 || 12}:${String(t.getUTCMinutes()).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
+}
+
 /** "28 Nov, 09:30" in Indian time, for notices. */
 export function istStamp(instant: Date): string {
   const t = new Date(instant.getTime() + IST_OFFSET_MS);

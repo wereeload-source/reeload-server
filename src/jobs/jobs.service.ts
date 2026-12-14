@@ -17,14 +17,19 @@ import {
 } from '../common/client-phone.js';
 import { jobCode, parseJobCode } from '../common/job-code.js';
 import { NoticesService } from '../common/notices.service.js';
-import { canSeeMoney, type AuthUser } from '../common/types.js';
+import { canSeeMoney, isStaff, type AuthUser } from '../common/types.js';
 import { WorkflowService } from '../common/workflow.service.js';
-import { istDayRange, istStamp as stamp, istToday } from '../common/time.js';
+import {
+  istDayMonth,
+  istDayRange,
+  istStamp as stamp,
+  istToday,
+} from '../common/time.js';
 import { MoneyService } from '../money/money.service.js';
 import { TX_OPTIONS, type Db } from '../prisma/db.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { SettingsService } from '../settings/settings.service.js';
-import { describeActivity } from './job-activity.js';
+import { activityKind, describeActivity } from './job-activity.js';
 import {
   AWAITING_FILES,
   dueTimes,
@@ -344,7 +349,11 @@ export class JobsService {
               title,
               at: r.at,
               by: r.actor?.fullName ?? null,
-              kind: r.entity === 'assignments' ? 'assignment' : 'job',
+              kind: activityKind(
+                r.action,
+                r.entity,
+                r.details as Record<string, unknown>,
+              ),
             },
           ]
         : [];
@@ -481,6 +490,10 @@ export class JobsService {
     const shown = {
       ...this.present(job, user, rules),
       extraTime: user.role === 'reelmaker' ? [] : await this.extraTime(id),
+      lastRelease:
+        isStaff(user.role) && job.status === 'confirmed'
+          ? await this.lastRelease(id)
+          : null,
     };
     if (!job.startsAt || !job.durationMinutes || user.role === 'reelmaker')
       return { ...shown, deadlines: null };
@@ -675,9 +688,54 @@ export class JobsService {
         'An advance payment is required to confirm a job',
       );
     }
-    return this.workflow.transition(tx, id, 'confirmed', user.id, {
-      confirmedAt: new Date(),
+    const confirmed = await this.workflow.transition(
+      tx,
+      id,
+      'confirmed',
+      user.id,
+      { confirmedAt: new Date() },
+    );
+    await this.notices.toRoles(
+      tx,
+      ['ops', 'admin'],
+      'New job to assign',
+      `${code} · Shoot on ${stamp(job.startsAt)}.`,
+      `/jobs/view?id=${id}`,
+    );
+    return confirmed;
+  }
+
+  /** Why a confirmed job has nobody: the latest booking that was declined, dropped or released. */
+  private async lastRelease(jobId: string) {
+    const last = await this.prisma.assignment.findFirst({
+      where: { jobId, status: { in: ['declined', 'cancelled'] } },
+      orderBy: { respondedAt: { sort: 'desc', nulls: 'last' } },
+      select: {
+        reelmakerId: true,
+        status: true,
+        reason: true,
+        respondedAt: true,
+        reelmaker: { select: { fullName: true } },
+      },
     });
+    if (!last) return null;
+    const moved = last.reason?.startsWith('Rescheduled')
+      ? await this.prisma.auditLog.findFirst({
+          where: { entity: 'jobs', entityId: jobId, action: 'reschedule' },
+          orderBy: { id: 'desc' },
+          select: { details: true },
+        })
+      : null;
+    const times = moved?.details as { from?: string; to?: string } | undefined;
+    return {
+      reelmakerId: last.reelmakerId,
+      reelmaker: last.reelmaker.fullName,
+      status: last.status,
+      reason: last.reason,
+      at: last.respondedAt,
+      movedFrom: times?.from ?? null,
+      movedTo: times?.to ?? null,
+    };
   }
 
   /**
@@ -740,6 +798,14 @@ export class JobsService {
             },
           });
           released += 1;
+          await this.audit.record(
+            tx,
+            null,
+            'release',
+            'assignments',
+            booking.id,
+            { jobId: id, date: booking.startsAt },
+          );
           await this.notices.toUser(
             tx,
             booking.reelmakerId,
@@ -749,9 +815,9 @@ export class JobsService {
           await this.notices.toRoles(
             tx,
             ['ops', 'admin'],
-            'Reassign needed',
-            `${code} moved to ${when}. A booked reelmaker is not free.`,
-            '/assign',
+            'Job rescheduled',
+            `${code} · Moved to ${istDayMonth(moved.startsAt!)}. Needs a reelmaker.`,
+            `/jobs/view?id=${id}`,
           );
         }
       }
@@ -780,13 +846,15 @@ export class JobsService {
       if (job.status !== 'uploaded')
         throw new BadRequestException('Only uploaded jobs can be released');
       const balance = await this.money.balance(tx, id);
+      const paid = !!balance && balance.lte(0);
       await this.workflow.transition(
         tx,
         id,
-        balance && balance.lte(0) ? 'paid' : 'released',
+        paid ? 'paid' : 'released',
         user.id,
         { releasedAt: new Date() },
       );
+      if (paid) await this.money.tellPaid(tx, id);
     }, TX_OPTIONS);
     return this.get(user, id);
   }

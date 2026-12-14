@@ -169,6 +169,19 @@ export class ShootsService {
         reason: row.reason,
       });
       if (row.status === 'accepted') await this.tellBooker(tx, user, jobId);
+      else {
+        const job = await tx.job.findUniqueOrThrow({
+          where: { id: jobId },
+          select: { number: true, client: { select: { name: true } } },
+        });
+        await this.notices.toRoles(
+          tx,
+          ['ops', 'admin'],
+          'Reelmaker declined',
+          `${jobCode(job.number)} · ${user.fullName} declined ${job.client.name}.`,
+          `/jobs/view?id=${jobId}`,
+        );
+      }
       return row;
     }, TX_OPTIONS);
   }

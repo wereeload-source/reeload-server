@@ -102,6 +102,15 @@ export class CheckinService {
         : await tx.checkin.create({
             data: { jobId, reelmakerId: user.id, ...data, otpSends: 1 },
           });
+      // The job's activity feed: the arrival once, then every code sent.
+      if (!existing)
+        await this.audit.record(tx, user.id, 'arrived', 'jobs', jobId, {
+          reelmaker: user.fullName,
+        });
+      await this.audit.record(tx, null, 'code_sent', 'jobs', jobId, {
+        send: saved.otpSends,
+        of: MAX_SENDS,
+      });
       return { kind: 'sent', code, sendTo, saved } as const;
     }, TX_OPTIONS);
 
@@ -316,6 +325,7 @@ export class CheckinService {
         requestedAt: true,
         otpSends: true,
         otpAttempts: true,
+        otpExpiresAt: true,
         method: true,
         verifiedAt: true,
         releaseReason: true,
@@ -323,7 +333,7 @@ export class CheckinService {
         completedAt: true,
         selfieUploadId: true,
         locationUploadId: true,
-        reelmaker: { select: { fullName: true } },
+        reelmaker: { select: { fullName: true, phone: true } },
         releasedBy: { select: { fullName: true } },
       },
     });
@@ -332,6 +342,8 @@ export class CheckinService {
     return {
       ...rest,
       reelmaker: reelmaker.fullName,
+      reelmakerPhone: reelmaker.phone,
+      maxSends: MAX_SENDS,
       releasedByName: releasedBy?.fullName ?? null,
       releaseInSeconds: c.verifiedAt
         ? 0

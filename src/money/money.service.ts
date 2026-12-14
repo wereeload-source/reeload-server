@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { AuditService } from '../common/audit.service.js';
+import { NoticesService } from '../common/notices.service.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { jobCode } from '../common/job-code.js';
 import type { Db } from '../prisma/db.js';
@@ -22,7 +23,10 @@ interface MoneySummary {
  */
 @Injectable()
 export class MoneyService {
-  constructor(private readonly audit: AuditService) {}
+  constructor(
+    private readonly audit: AuditService,
+    private readonly notices: NoticesService,
+  ) {}
 
   /**
    * Summaries for many jobs at once (four grouped queries, however many jobs). The queries run one after
@@ -97,12 +101,28 @@ export class MoneyService {
       where: { id: jobId, status: 'released' },
       data: { status: 'paid' },
     });
-    if (done.count)
-      await this.audit.record(db, null, 'status', 'jobs', jobId, {
-        from: 'released',
-        to: 'paid',
-        why: 'balance reached zero',
-      });
+    if (!done.count) return;
+    await this.audit.record(db, null, 'status', 'jobs', jobId, {
+      from: 'released',
+      to: 'paid',
+      why: 'balance reached zero',
+    });
+    await this.tellPaid(db, jobId);
+  }
+
+  /** Operations sends the download link once a job is paid. */
+  async tellPaid(db: Db, jobId: string): Promise<void> {
+    const job = await db.job.findUniqueOrThrow({
+      where: { id: jobId },
+      select: { number: true, client: { select: { name: true } } },
+    });
+    await this.notices.toRoles(
+      db,
+      ['ops', 'admin'],
+      'Job paid, link not sent',
+      `${jobCode(job.number)} · ${job.client.name}.`,
+      `/jobs/view?id=${jobId}`,
+    );
   }
 
   /** One row per job with its client and money: the accounts ledger (and the summary shown on a job). */

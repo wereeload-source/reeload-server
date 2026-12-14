@@ -7,6 +7,8 @@ import {
 } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { AuditService } from '../common/audit.service.js';
+import { jobCode } from '../common/job-code.js';
+import { NoticesService } from '../common/notices.service.js';
 import { isStaff, type AuthUser } from '../common/types.js';
 import { WorkflowService } from '../common/workflow.service.js';
 import { TX_OPTIONS } from '../prisma/db.js';
@@ -27,6 +29,7 @@ export class UploadsService {
     private readonly r2: R2Service,
     private readonly audit: AuditService,
     private readonly workflow: WorkflowService,
+    private readonly notices: NoticesService,
   ) {}
 
   /** Ops and Admin may put files on any job; a reelmaker only on a shoot they accepted. */
@@ -168,7 +171,11 @@ export class UploadsService {
       if (u.kind !== 'proof') {
         const job = await tx.job.findUniqueOrThrow({
           where: { id: u.jobId },
-          select: { status: true },
+          select: {
+            status: true,
+            number: true,
+            client: { select: { name: true } },
+          },
         });
         // Ops may also upload for a shoot that is accepted but not yet checked in.
         if (
@@ -176,6 +183,14 @@ export class UploadsService {
           (isStaff(user.role) && job.status === 'accepted')
         ) {
           await this.workflow.transition(tx, u.jobId, 'uploaded', user.id);
+          if (!isStaff(user.role))
+            await this.notices.toRoles(
+              tx,
+              ['ops', 'admin'],
+              'Files ready for review',
+              `${jobCode(job.number)} · ${user.fullName} uploaded files for ${job.client.name}.`,
+              `/jobs/view?id=${u.jobId}`,
+            );
         }
         await this.audit.record(tx, user.id, 'upload', 'jobs', u.jobId, {
           uploadId: u.id,
