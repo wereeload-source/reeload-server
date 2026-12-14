@@ -1,6 +1,20 @@
-import { istDate, istDayRange, istMonthRange, istStamp } from './time.js';
+import {
+  istClock,
+  istDate,
+  istDayMonth,
+  istDayRange,
+  istMonthRange,
+  istStamp,
+} from './time.js';
 
 describe('Indian time helpers', () => {
+  it('writes a 12-hour clock and a short day', () => {
+    expect(istClock(new Date('2026-12-14T04:00:00Z'))).toBe('9:30 AM');
+    expect(istClock(new Date('2026-12-14T06:30:00Z'))).toBe('12:00 PM');
+    expect(istClock(new Date('2026-12-14T18:30:00Z'))).toBe('12:00 AM');
+    expect(istDayMonth(new Date('2026-12-14T19:00:00Z'))).toBe('15 Dec');
+  });
+
   it('finds the IST day an instant falls on', () => {
     expect(istDate('2026-11-28T18:29:00Z')).toBe('2026-11-28'); // 23:59 IST
     expect(istDate('2026-11-28T18:30:00Z')).toBe('2026-11-29'); // 00:00 IST next day

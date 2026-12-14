@@ -7,7 +7,7 @@ import {
 import { AuditService } from '../common/audit.service.js';
 import { jobCode } from '../common/job-code.js';
 import { NoticesService } from '../common/notices.service.js';
-import { istDate, istMonthRange, istStamp } from '../common/time.js';
+import { istClock, istDate, istMonthRange, istStamp } from '../common/time.js';
 import { extraMinutes, minutesBetween } from '../shoots/hours.js';
 import type { AuthUser } from '../common/types.js';
 import { WorkflowService } from '../common/workflow.service.js';
@@ -175,6 +175,18 @@ export class AssignService {
       },
     });
 
+    // Who already said no to this shoot, or left it: shown apart from the free ones.
+    const gone = await this.prisma.assignment.findMany({
+      where: { jobId, status: { in: ['declined', 'cancelled'] } },
+      select: { reelmakerId: true, status: true, reason: true },
+    });
+    const left = new Map<string, 'declined' | 'dropped'>();
+    for (const g of gone) {
+      if (g.status === 'declined') left.set(g.reelmakerId, 'declined');
+      else if (g.reason?.startsWith('Dropped out'))
+        left.set(g.reelmakerId, 'dropped');
+    }
+
     const rank = { free: 0, busy: 1, leave: 2 } as const;
     return people
       .map((p) => {
@@ -207,6 +219,7 @@ export class AssignService {
             .reduce((s, a) => s + minutesBetween(a.startsAt, a.endsAt), 0),
           busyFrom: clash?.startsAt ?? null,
           busyTo: clash?.endsAt ?? null,
+          leftThisJob: left.get(p.id) ?? null,
         };
       })
       .sort(
@@ -237,7 +250,7 @@ export class AssignService {
       }
       const reelmaker = await tx.user.findFirst({
         where: { id: body.reelmaker_id, role: 'reelmaker', active: true },
-        select: { id: true },
+        select: { id: true, fullName: true },
       });
       if (!reelmaker) throw new BadRequestException('Not an active reelmaker');
 
@@ -268,9 +281,10 @@ export class AssignService {
           },
         });
       }
-      if (await this.booking.clash(tx, reelmaker.id, w))
+      const taken = await this.booking.clash(tx, reelmaker.id, w);
+      if (taken)
         throw new ConflictException(
-          'Reelmaker already has a shoot that overlaps this time',
+          `${reelmaker.fullName} was just booked for ${istClock(taken.startsAt)} – ${istClock(taken.endsAt)} on ${jobCode(taken.job.number)}. Overlapping bookings are not allowed, so choose someone else.`,
         );
 
       const row = await tx.assignment.create({
@@ -471,24 +485,11 @@ export class AssignService {
     };
   }
 
-  /** Leave over a booked shoot is refused, so Operations resolves the shoot first. */
+  /** Shoots already booked in this time stay where they are; Operations reassigns them from the job page. */
   async addLeave(user: AuthUser, body: LeaveInputT) {
     const w: Window = { start: new Date(body.from), end: new Date(body.to) };
     return this.prisma.$transaction(async (tx) => {
       await this.booking.lockReelmaker(tx, body.reelmaker_id);
-      const clash = await tx.assignment.findMany({
-        where: {
-          reelmakerId: body.reelmaker_id,
-          status: { in: [...LIVE] },
-          startsAt: { lt: w.end },
-          endsAt: { gt: w.start },
-        },
-        select: { job: { select: { number: true } } },
-      });
-      if (clash.length)
-        throw new ConflictException(
-          `They already have ${clash.map((c) => jobCode(c.job.number)).join(', ')} in this time. Reassign it first.`,
-        );
       return tx.leave.create({
         data: {
           reelmakerId: body.reelmaker_id,

@@ -111,10 +111,24 @@ export class ShareService {
       },
       orderBy: { createdAt: 'desc' },
     });
+    // Who revoked a link is kept in the audit trail.
+    const revokes = links.some((l) => l.revokedAt)
+      ? await this.prisma.auditLog.findMany({
+          where: { entity: 'jobs', entityId: jobId, action: 'revoke_link' },
+          select: { details: true, actor: { select: { fullName: true } } },
+        })
+      : [];
+    const revokedBy = new Map(
+      revokes.map((r) => [
+        (r.details as { linkId?: string }).linkId,
+        r.actor?.fullName ?? null,
+      ]),
+    );
     const now = Date.now();
     return links.map(({ createdBy, ...l }) => ({
       ...l,
       createdByName: createdBy?.fullName ?? null,
+      revokedByName: revokedBy.get(l.id) ?? null,
       state: linkState(l, now),
     }));
   }
