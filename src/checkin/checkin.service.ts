@@ -4,7 +4,6 @@ import {
   ForbiddenException,
   HttpException,
   Injectable,
-  NotFoundException,
 } from '@nestjs/common';
 import { BookingService } from '../assign/booking.service.js';
 import { AuditService } from '../common/audit.service.js';
@@ -318,6 +317,7 @@ export class CheckinService {
   async forJob(jobId: string) {
     const c = await this.prisma.checkin.findFirst({
       where: { jobId },
+      orderBy: { requestedAt: 'desc' },
       select: {
         id: true,
         jobId: true,
@@ -337,7 +337,7 @@ export class CheckinService {
         releasedBy: { select: { fullName: true } },
       },
     });
-    if (!c) throw new NotFoundException('No check-in yet');
+    if (!c) return null;
     const { reelmaker, releasedBy, ...rest } = c;
     return {
       ...rest,

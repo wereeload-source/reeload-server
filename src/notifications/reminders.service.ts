@@ -40,16 +40,29 @@ export class RemindersService {
       },
       select: {
         jobId: true,
-        job: { select: { number: true } },
+        reelmakerId: true,
+        job: {
+          select: {
+            number: true,
+            assignments: {
+              where: { status: 'accepted' },
+              select: { reelmakerId: true },
+            },
+          },
+        },
         reelmaker: { select: { fullName: true } },
       },
     });
-    for (const c of waiting)
+    for (const c of waiting) {
+      // Someone taken off the shoot after tapping Reached is no longer waiting.
+      if (!c.job.assignments.some((a) => a.reelmakerId === c.reelmakerId))
+        continue;
       await this.once(
         'Check-in needs approval',
         `${jobCode(c.job.number)} · ${c.reelmaker.fullName} has waited more than 5 minutes.`,
         c.jobId,
       );
+    }
   }
 
   private async overdueUploads(now: number) {
