@@ -7,7 +7,13 @@ import {
 import { AuditService } from '../common/audit.service.js';
 import { jobCode } from '../common/job-code.js';
 import { NoticesService } from '../common/notices.service.js';
-import { istClock, istDate, istMonthRange, istStamp } from '../common/time.js';
+import {
+  istClock,
+  istDate,
+  istDayStart,
+  istMonthRange,
+  istStamp,
+} from '../common/time.js';
 import { extraMinutes, minutesBetween } from '../shoots/hours.js';
 import type { AuthUser } from '../common/types.js';
 import { WorkflowService } from '../common/workflow.service.js';
@@ -147,7 +153,8 @@ export class AssignService {
     const job = await this.prisma.job.findUnique({ where: { id: jobId } });
     if (!job) throw new NotFoundException('Job not found');
     const w = windowOf(job);
-    const weekStart = new Date(new Date().setHours(0, 0, 0, 0));
+    // "Shoots in the next 7 days" counts from midnight IST today.
+    const weekStart = istDayStart();
     const weekEnd = new Date(weekStart.getTime() + 7 * 86_400_000);
     const month = istMonthRange(
       istDate(job.startsAt ?? new Date()).slice(0, 7),
