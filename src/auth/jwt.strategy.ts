@@ -16,6 +16,7 @@ export const AUTH_USER_SELECT = {
   phone: true,
   role: true,
   active: true,
+  mustChangePassword: true,
 } as const;
 
 /** Reads the access token from its httpOnly cookie only. No Authorization header. */

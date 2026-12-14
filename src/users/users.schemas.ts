@@ -13,7 +13,12 @@ const phone = z.string().trim().max(20).optional().nullable();
 export const CreateUser = z
   .strictObject({
     email: z.string().trim().toLowerCase().email().max(200),
-    password: z.string().min(8, 'Use at least 8 characters').max(200),
+    /** Left out, the account starts with the default password. */
+    password: z
+      .string()
+      .min(8, 'Use at least 8 characters')
+      .max(200)
+      .optional(),
     full_name: z.string().trim().min(1).max(120),
     phone,
     role: z.enum(ROLES),

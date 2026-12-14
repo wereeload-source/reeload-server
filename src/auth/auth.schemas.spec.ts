@@ -6,6 +6,18 @@ import {
   VerifyResetOtp,
 } from './auth.schemas.js';
 
+describe('choosing a password', () => {
+  it('refuses the starting password as your own', () => {
+    const change = (new_password: string) =>
+      ChangePassword.safeParse({
+        current_password: 'Reeload@123',
+        new_password,
+      }).success;
+    expect(change('Reeload@123')).toBe(false);
+    expect(change('something-else-9')).toBe(true);
+  });
+});
+
 describe('login input', () => {
   const ok = {
     loginType: 'EMAIL_PASSWORD',

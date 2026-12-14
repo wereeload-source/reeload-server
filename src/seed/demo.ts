@@ -62,7 +62,7 @@ async function addSample() {
     kind: 'full_time' | 'freelance',
     n: number,
   ) => {
-    const { passwordHash } = ravi;
+    const { passwordHash, mustChangePassword } = ravi;
     return prisma.user.upsert({
       where: { email: `${name}@reeload.test` },
       update: {},
@@ -72,6 +72,7 @@ async function addSample() {
         phone: phone(900 + n),
         role: 'reelmaker',
         passwordHash,
+        mustChangePassword,
         reelmaker: { create: { kind, baseCity } },
       },
     });
