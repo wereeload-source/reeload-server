@@ -8,8 +8,8 @@ services:
     region: singapore
     # NODE_ENV=development also makes the install keep devDependencies (the build needs them).
     buildCommand: pnpm install --frozen-lockfile && pnpm build
-    # Creates or updates the tables, adds the demo accounts (only when SEED_PASSWORD is set, and it never
-    # overwrites an existing account), then starts the API. Run exactly one instance.
+    # Creates or updates the tables, adds any missing demo account (only when SEED_PASSWORD is set; it never
+    # overwrites an account and adds no sample jobs), then starts the API. Run exactly one instance.
     startCommand: pnpm db:deploy && (if [ -n "$SEED_PASSWORD" ]; then node dist/seed/seed.js || echo "demo seed skipped"; fi) && pnpm start:prod
     healthCheckPath: /health
     envVars:
@@ -17,10 +17,12 @@ services:
         value: 22
       - key: NODE_ENV
         value: development
+      # The database is on Neon, not Render. Its pooled connection string (host has -pooler) for the API,
+      # and the direct one (the same without -pooler) for creating and updating the tables.
       - key: DATABASE_URL
-        fromDatabase:
-          name: reeload-db
-          property: connectionString
+        sync: false
+      - key: DIRECT_URL
+        sync: false
       # Two different secrets, each 48+ random characters:
       #   node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"
       - key: JWT_SECRET
@@ -44,10 +46,3 @@ services:
       # Development only: this code always passes the check-in code screen. Remove before real use.
       - key: CHECKIN_TEST_CODE
         value: 111111
-
-databases:
-  - name: reeload-db
-    plan: free
-    region: singapore
-    databaseName: reeload
-    user: reeload

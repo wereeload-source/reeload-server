@@ -1,6 +1,7 @@
 /**
- * Creates the five demo accounts and a few sample jobs so every role can be tried.
- * Run with `pnpm db:seed`. Safe to repeat: it skips what already exists. Never run it on production data.
+ * Creates the five demo accounts so every role can be tried, and with `--sample-jobs` a sample client and three jobs.
+ * `pnpm db:seed` does both; the hosted API runs it at start without the flag, so it only ever adds missing accounts.
+ * Safe to repeat: it skips what already exists. Never run it on production data.
  */
 import 'dotenv/config';
 import { NestFactory } from '@nestjs/core';
@@ -12,6 +13,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 const DEMO_PASSWORD = process.env.SEED_PASSWORD ?? 'Reeload#2025';
 /** Set SEED_RESET_PASSWORDS=true to also give the existing demo accounts DEMO_PASSWORD (otherwise they are left alone). */
 const RESET = process.env.SEED_RESET_PASSWORDS === 'true';
+const SAMPLE_JOBS = process.argv.includes('--sample-jobs');
 
 const USERS = [
   { email: 'admin@reeload.test', fullName: 'Aarav Admin', role: 'admin' },
@@ -55,13 +57,12 @@ try {
     }
   }
 
-  const client =
-    (await prisma.client.findFirst({ where: { phone: '+919000000001' } })) ??
-    (await prisma.client.create({
-      data: { name: 'Sample Client', phone: '+919000000001' },
-    }));
-  const jobs = await prisma.job.count();
-  if (!jobs) {
+  if (SAMPLE_JOBS && !(await prisma.job.count())) {
+    const client =
+      (await prisma.client.findFirst({ where: { phone: '+919000000001' } })) ??
+      (await prisma.client.create({
+        data: { name: 'Sample Client', phone: '+919000000001' },
+      }));
     const sales = await prisma.user.findUniqueOrThrow({
       where: { email: 'sales@reeload.test' },
     });
@@ -83,7 +84,7 @@ try {
   // The password is never printed: logs on a hosted server are readable by more people than the owner.
   const usingDefault = process.env.SEED_PASSWORD === undefined;
   console.log(
-    `Seeded ${USERS.length} accounts${RESET ? ' and reset their passwords' : ''}. ${usingDefault ? 'Password: the public default (set SEED_PASSWORD).' : 'Password: SEED_PASSWORD.'}`,
+    `Seeded ${USERS.length} accounts${SAMPLE_JOBS ? ' and sample jobs' : ''}${RESET ? ' and reset their passwords' : ''}. ${usingDefault ? 'Password: the public default (set SEED_PASSWORD).' : 'Password: SEED_PASSWORD.'}`,
   );
 } finally {
   await app.close();
