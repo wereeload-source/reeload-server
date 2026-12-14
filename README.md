@@ -42,7 +42,7 @@ pnpm start:dev                     # http://localhost:4000   (GET /health)
 
 File uploads and check-in photos work locally too: `pnpm storage:local` (terminal 3) runs an S3-compatible stand-in for R2 on `http://127.0.0.1:9100`, with files in `.local-storage`. Set `R2_ENDPOINT=http://127.0.0.1:9100`, `R2_ACCESS_KEY_ID=local` and `R2_SECRET_ACCESS_KEY=local-secret` in `.env`. It checks signatures and answers CORS like the real R2 rule. The API refuses to start in production with `R2_ENDPOINT` set.
 
-Demo logins (password `Reeload#2025`, or `SEED_PASSWORD`): `admin@`, `sales@`, `ops@`, `accounts@`, `reelmaker@` `reeload.test`. **Do not seed production.**
+Demo logins (starting password `Reeload@123`, changed at first sign-in): `admin@`, `sales@`, `ops@`, `accounts@`, `reelmaker@` `reeload.test`. **Do not seed production.**
 
 Production runs on **Supabase Postgres**: see [docs/GO-LIVE.md](docs/GO-LIVE.md) for the exact steps (connection strings, SSL certificate, locking down Supabase's Data API, WhatsApp and R2).
 

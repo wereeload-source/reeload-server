@@ -3,20 +3,23 @@ import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { AppModule } from '../src/app.module.js';
 import { configureApp } from '../src/app.setup.js';
+import { Passwords } from '../src/auth/passwords.js';
 import { SessionsService } from '../src/auth/sessions.service.js';
 import { WhatsAppService } from '../src/checkin/whatsapp.service.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 
 /**
  * Role-by-role check of the real API against a migrated, seeded database (`pnpm db:migrate && pnpm db:seed`).
- * Needs DATABASE_URL; the two JWT secrets fall back to test values. The seed password is the development one.
- * Sign-in is by httpOnly cookie, so each role gets its own cookie jar (a supertest agent), like a browser.
+ * Needs DATABASE_URL; the two JWT secrets fall back to test values. The seed leaves every account on the
+ * starting password, which must be changed before anything else, so the tests first give the five demo
+ * accounts a password of their own. Sign-in is by httpOnly cookie, so each role gets its own cookie jar
+ * (a supertest agent), like a browser.
  */
 process.env.JWT_SECRET ??=
   'test-secret-test-secret-test-secret-test-secret-test-1234';
 process.env.JWT_REFRESH_SECRET ??=
   'test-refresh-test-refresh-test-refresh-test-refresh-5678';
-const PASSWORD = process.env.SEED_PASSWORD ?? 'Reeload#2025';
+const PASSWORD = 'E2e-Tests#2026';
 
 type Role = 'admin' | 'sales' | 'ops' | 'reelmaker' | 'accounts';
 const USERS: Record<Role, string> = {
@@ -93,6 +96,13 @@ describe('cookie sign-in and role access (e2e)', () => {
     ).createNestApplication();
     configureApp(app);
     await app.init();
+    await app.get(PrismaService).user.updateMany({
+      where: { email: { in: Object.values(USERS) } },
+      data: {
+        passwordHash: await app.get(Passwords).hash(PASSWORD),
+        mustChangePassword: false,
+      },
+    });
     for (const role of ALL) {
       agents[role] = request.agent(app.getHttpServer());
       const res = await agents[role]
