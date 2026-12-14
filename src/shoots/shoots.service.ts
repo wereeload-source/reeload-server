@@ -9,7 +9,7 @@ import { NoticesService } from '../common/notices.service.js';
 import { istMonthRange, istToday } from '../common/time.js';
 import type { AuthUser } from '../common/types.js';
 import { WorkflowService } from '../common/workflow.service.js';
-import { TX_OPTIONS } from '../prisma/db.js';
+import { TX_OPTIONS, type Db } from '../prisma/db.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import {
   BookingService,
@@ -168,8 +168,33 @@ export class ShootsService {
         status: row.status,
         reason: row.reason,
       });
+      if (row.status === 'accepted') await this.tellBooker(tx, user, jobId);
       return row;
     }, TX_OPTIONS);
+  }
+
+  /** The person who booked the job hears that it now has a reelmaker. */
+  private async tellBooker(tx: Db, user: AuthUser, jobId: string) {
+    const job = await tx.job.findUniqueOrThrow({
+      where: { id: jobId },
+      select: {
+        number: true,
+        createdById: true,
+        client: { select: { name: true } },
+      },
+    });
+    if (!job.createdById) return;
+    const reelmaker = await tx.user.findUniqueOrThrow({
+      where: { id: user.id },
+      select: { fullName: true },
+    });
+    await this.notices.toUser(
+      tx,
+      job.createdById,
+      'Reelmaker assigned',
+      `${jobCode(job.number)} · ${job.client.name} · ${reelmaker.fullName} accepted the shoot`,
+      `/jobs/view?id=${jobId}`,
+    );
   }
 
   /** Give a shoot back after accepting it. Operations and Admin are told. */

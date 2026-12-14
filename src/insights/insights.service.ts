@@ -14,6 +14,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { ReviewService } from '../review/review.service.js';
 import type {
   AuditQueryInput,
+  BoardQueryInput,
   DayQueryInput,
   MonthQueryInput,
 } from './insights.schemas.js';
@@ -99,6 +100,71 @@ export class InsightsService {
               status: assignments[0].status,
             }
           : null,
+      })),
+    };
+  }
+
+  /** The office calendar between two IST dates: every shoot with its reelmakers, leave, and who could work. No money. */
+  async calendarBoard(q: BoardQueryInput) {
+    const from = new Date(istDayRange(q.from).from);
+    const to = new Date(istDayRange(q.to).to);
+    const [jobs, leave, reelmakers] = await Promise.all([
+      this.prisma.job.findMany({
+        where: {
+          startsAt: { gte: from, lt: to },
+          status: { notIn: ['cancelled', 'lead', 'draft'] },
+        },
+        select: {
+          id: true,
+          number: true,
+          status: true,
+          city: true,
+          startsAt: true,
+          durationMinutes: true,
+          client: { select: { name: true } },
+          assignments: {
+            where: { status: { in: ['pending', 'accepted'] } },
+            select: {
+              status: true,
+              reelmaker: { select: { id: true, fullName: true } },
+            },
+          },
+        },
+        orderBy: { startsAt: 'asc' },
+      }),
+      this.prisma.leave.findMany({
+        where: { startsAt: { lt: to }, endsAt: { gt: from } },
+        select: {
+          reelmakerId: true,
+          startsAt: true,
+          endsAt: true,
+          reelmaker: { select: { fullName: true } },
+        },
+        orderBy: { startsAt: 'asc' },
+      }),
+      this.assign.reelmakers(),
+    ]);
+    return {
+      from: q.from,
+      to: q.to,
+      jobs: jobs.map(({ number, client, assignments, ...j }) => ({
+        ...j,
+        code: jobCode(number),
+        clientName: client.name,
+        reelmakers: assignments.map((a) => ({
+          id: a.reelmaker.id,
+          fullName: a.reelmaker.fullName,
+          status: a.status,
+        })),
+      })),
+      leave: leave.map(({ reelmaker, ...l }) => ({
+        ...l,
+        fullName: reelmaker.fullName,
+      })),
+      reelmakers: reelmakers.map((r) => ({
+        id: r.id,
+        fullName: r.fullName,
+        baseCity: r.baseCity,
       })),
     };
   }
@@ -194,7 +260,7 @@ export class InsightsService {
       }),
       this.assign.queue(),
       this.prisma.checkin.count({ where: { verifiedAt: null } }),
-      this.review.queue({ overdue: true }),
+      this.review.queue({ view: 'overdue' }),
       this.prisma.priceChange.count({ where: { status: 'pending' } }),
       this.prisma.extraTime.count({ where: { decision: 'pending' } }),
       this.money.accountRows(this.prisma),
@@ -235,7 +301,7 @@ export class InsightsService {
       needsAttention: {
         unassigned: { total: queue.unassigned.length, flagged: queue.flagged },
         checkinsWaiting,
-        uploadsOverdue: overdue.length,
+        uploadsOverdue: overdue.counts.overdue,
         approvals: { priceChanges, extraTime },
       },
       money: {

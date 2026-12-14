@@ -3,6 +3,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import type { Prisma } from '../generated/prisma/client.js';
 import { AuditService } from '../common/audit.service.js';
 import { jobCode } from '../common/job-code.js';
 import { NoticesService } from '../common/notices.service.js';
@@ -12,6 +13,7 @@ import { WorkflowService } from '../common/workflow.service.js';
 import { TX_OPTIONS } from '../prisma/db.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { SettingsService } from '../settings/settings.service.js';
+import { AWAITING_FILES, dueTimes } from '../jobs/job-files.js';
 import { extraMinutes, minutesBetween } from '../shoots/hours.js';
 import { BookingService } from '../assign/booking.service.js';
 import type {
@@ -22,6 +24,26 @@ import type {
   ReviewQueryInput,
   SendBackInput,
 } from './review.schemas.js';
+
+const REVIEW_SELECT = {
+  id: true,
+  number: true,
+  status: true,
+  city: true,
+  area: true,
+  startsAt: true,
+  durationMinutes: true,
+  client: { select: { name: true } },
+  uploads: {
+    where: { status: 'complete', kind: { in: ['raw', 'edited'] } },
+    select: { kind: true, completedAt: true },
+  },
+  assignments: {
+    where: { status: 'accepted' },
+    take: 1,
+    select: { reelmaker: { select: { fullName: true } } },
+  },
+} satisfies Prisma.JobSelect;
 
 @Injectable()
 export class ReviewService {
@@ -35,73 +57,91 @@ export class ReviewService {
   ) {}
 
   /**
-   * Ops review: shoots that have started and still have work to check, with raw and edited deadlines.
-   * Raw is due `raw_due_hours` after the shoot ends, edited `edited_due_days` after. Overdue first.
+   * Files and review, one tab at a time: uploaded work to check, shoots past a raw or edited deadline,
+   * and work already released. Raw is due `raw_due_hours` after the shoot ends, edited `edited_due_days` after.
    */
   async queue(q: ReviewQueryInput) {
-    const [rawHours, editedDays] = await Promise.all([
+    const [rawHours, editedDays, rawKeep] = await Promise.all([
       this.settings.number('raw_due_hours'),
       this.settings.number('edited_due_days'),
+      this.settings.number('raw_retention_days'),
     ]);
-    const jobs = await this.prisma.job.findMany({
-      where: {
-        status: { in: ['accepted', 'reached', 'uploaded'] },
-        startsAt: { not: null },
-        durationMinutes: { not: null },
-      },
-      select: {
-        id: true,
-        number: true,
-        status: true,
-        city: true,
-        startsAt: true,
-        durationMinutes: true,
-        client: { select: { name: true } },
-        uploads: {
-          where: { status: 'complete', kind: { in: ['raw', 'edited'] } },
-          select: { kind: true },
+    const [open, released] = await Promise.all([
+      this.prisma.job.findMany({
+        where: {
+          status: { in: [...AWAITING_FILES] },
+          startsAt: { not: null },
+          durationMinutes: { not: null },
         },
-        assignments: {
-          where: { status: 'accepted' },
-          take: 1,
-          select: { reelmaker: { select: { fullName: true } } },
+        select: REVIEW_SELECT,
+      }),
+      this.prisma.job.findMany({
+        where: {
+          status: { in: ['released', 'paid', 'delivered'] },
+          startsAt: { not: null },
+          durationMinutes: { not: null },
         },
-      },
-    });
+        select: REVIEW_SELECT,
+        orderBy: { releasedAt: 'desc' },
+        take: 200,
+      }),
+    ]);
     const now = Date.now();
-    const rows = jobs.map((j) => {
-      const endsAt = new Date(
-        j.startsAt!.getTime() + j.durationMinutes! * 60_000,
+    const row = (j: (typeof open)[number]) => {
+      const { endsAt, rawDue, editedDue } = dueTimes(
+        j.startsAt!,
+        j.durationMinutes!,
+        { rawHours, editedDays },
       );
-      const rawDue = new Date(endsAt.getTime() + rawHours * 3_600_000);
-      const editedDue = new Date(endsAt.getTime() + editedDays * 86_400_000);
       const rawFiles = j.uploads.filter((u) => u.kind === 'raw').length;
       const editedFiles = j.uploads.filter((u) => u.kind === 'edited').length;
+      const uploaded = j.uploads
+        .map((u) => u.completedAt?.getTime() ?? 0)
+        .reduce((a, b) => Math.max(a, b), 0);
+      const awaiting = (AWAITING_FILES as readonly string[]).includes(j.status);
       return {
         id: j.id,
         code: jobCode(j.number),
         status: j.status,
         city: j.city,
+        area: j.area,
         startsAt: j.startsAt,
+        durationMinutes: j.durationMinutes,
         clientName: j.client.name,
         endsAt,
         rawDue,
         editedDue,
         rawFiles,
         editedFiles,
+        uploadedAt: uploaded ? new Date(uploaded) : null,
+        rawDeletesAt: new Date(j.startsAt!.getTime() + rawKeep * 86_400_000),
         reelmaker: j.assignments[0]?.reelmaker.fullName ?? null,
-        rawOverdue: rawFiles === 0 && rawDue.getTime() < now,
-        editedOverdue: editedFiles === 0 && editedDue.getTime() < now,
+        rawOverdue: awaiting && rawFiles === 0 && rawDue.getTime() < now,
+        editedOverdue:
+          awaiting && editedFiles === 0 && editedDue.getTime() < now,
       };
-    });
-    return rows
-      .filter((r) => !q.overdue || r.rawOverdue || r.editedOverdue)
-      .sort(
-        (a, b) =>
-          Number(b.rawOverdue || b.editedOverdue) -
-            Number(a.rawOverdue || a.editedOverdue) ||
-          a.startsAt!.getTime() - b.startsAt!.getTime(),
-      );
+    };
+    const openRows = open.map(row);
+    const tabs = {
+      ready: openRows
+        .filter((r) => r.status === 'uploaded')
+        .sort(
+          (a, b) =>
+            (b.uploadedAt?.getTime() ?? 0) - (a.uploadedAt?.getTime() ?? 0),
+        ),
+      overdue: openRows
+        .filter((r) => r.rawOverdue || r.editedOverdue)
+        .sort((a, b) => a.startsAt!.getTime() - b.startsAt!.getTime()),
+      released: released.map(row),
+    };
+    return {
+      items: tabs[q.view],
+      counts: {
+        ready: tabs.ready.length,
+        overdue: tabs.overdue.length,
+        released: tabs.released.length,
+      },
+    };
   }
 
   /** Operations sends uploaded work back to the reelmaker. The job returns to Reached until the next upload. */
@@ -175,7 +215,7 @@ export class ReviewService {
         ['sales', 'admin'],
         'Extra time to decide',
         `${jobCode(job.number)}: ${body.minutes} min extra. Decide whether to charge.`,
-        '/jobs',
+        `/jobs/view?id=${jobId}`,
       );
       return row;
     }, TX_OPTIONS);
@@ -287,9 +327,16 @@ export class ReviewService {
         status: true,
         startsAt: true,
         endsAt: true,
-        job: { select: { number: true, city: true } },
+        job: {
+          select: {
+            number: true,
+            city: true,
+            status: true,
+            client: { select: { name: true } },
+          },
+        },
       },
-      orderBy: { startsAt: 'asc' },
+      orderBy: { startsAt: 'desc' },
     });
     const extra = await extraMinutes(
       this.prisma,
@@ -301,6 +348,8 @@ export class ReviewService {
       city: r.job.city,
       startsAt: r.startsAt,
       status: r.status,
+      jobStatus: r.job.status,
+      clientName: r.job.client.name,
       bookedMinutes: minutesBetween(r.startsAt, r.endsAt),
       extraMinutes: extra.get(r.jobId) ?? 0,
     }));

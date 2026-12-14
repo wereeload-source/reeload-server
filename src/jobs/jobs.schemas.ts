@@ -5,6 +5,17 @@ const text = (max = 500) => z.string().trim().max(max);
 const optText = (max = 500) => text(max).optional().nullable();
 const instant = z.string().datetime({ offset: true });
 
+export const JOB_VIEWS = [
+  'all',
+  'checkin_approval',
+  'ready_for_review',
+  'overdue_uploads',
+  'link_not_sent',
+  'pending_approval',
+  'extra_time',
+] as const;
+export type JobView = (typeof JOB_VIEWS)[number];
+
 const ClientInput = z.strictObject({
   name: text(120).min(1),
   phone: text(20).min(6, 'Enter the client phone number'),
@@ -14,6 +25,7 @@ const ClientInput = z.strictObject({
 
 const JobDetails = z.strictObject({
   city: text(80).min(1),
+  area: optText(80),
   address: optText(300),
   maps_url: z.string().trim().url().max(500).optional().nullable(),
   starts_at: instant.optional().nullable(),
@@ -86,6 +98,12 @@ export const ListJobsQuery = z.object({
   city: z.string().trim().max(80).optional(),
   from: instant.optional(),
   to: instant.optional(),
+  /** One of the quick views above the job list. */
+  view: z.enum(JOB_VIEWS).default('all'),
+  reelmaker_id: z.string().uuid().optional(),
+  sort: z
+    .enum(['shoot_desc', 'shoot_asc', 'created_desc'])
+    .default('shoot_desc'),
   limit: z.coerce.number().int().min(1).max(500).default(100),
   offset: z.coerce.number().int().min(0).default(0),
 });

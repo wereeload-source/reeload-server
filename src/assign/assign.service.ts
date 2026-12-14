@@ -7,7 +7,8 @@ import {
 import { AuditService } from '../common/audit.service.js';
 import { jobCode } from '../common/job-code.js';
 import { NoticesService } from '../common/notices.service.js';
-import { istStamp } from '../common/time.js';
+import { istDate, istMonthRange, istStamp } from '../common/time.js';
+import { extraMinutes, minutesBetween } from '../shoots/hours.js';
 import type { AuthUser } from '../common/types.js';
 import { WorkflowService } from '../common/workflow.service.js';
 import { TX_OPTIONS } from '../prisma/db.js';
@@ -18,6 +19,8 @@ import type {
   CancelAssignmentInput,
   LeaveInputT,
   LeaveQueryInput,
+  QueueQueryInput,
+  ReelmakersQueryInput,
 } from './assign.schemas.js';
 import {
   BookingService,
@@ -42,7 +45,7 @@ export class AssignService {
    * Confirmed jobs nobody holds, soonest first. `flagged` means the shoot is closer than the
    * "unassigned_flag_hours" setting. A job a reelmaker declined or dropped out of comes back with the reason.
    */
-  async queue() {
+  async queue(q: QueueQueryInput = { view: 'all' }) {
     const flagHours = await this.settings.number('unassigned_flag_hours');
     const now = Date.now();
     const jobs = await this.prisma.job.findMany({
@@ -91,6 +94,22 @@ export class AssignService {
       };
     });
 
+    const within = (days: number) => (j: (typeof unassigned)[number]) =>
+      j.startsAt !== null && j.startsAt.getTime() < now + days * 86_400_000;
+    const views = { all: () => true, '48h': within(2), week: within(7) };
+    const text = q.q?.toLowerCase();
+    const shown = unassigned
+      .filter(views[q.view])
+      .filter((j) => !q.days || within(q.days)(j))
+      .filter((j) => !q.city || j.city === q.city)
+      .filter(
+        (j) =>
+          !text ||
+          [j.code, j.clientName, j.area, j.city].some((v) =>
+            v?.toLowerCase().includes(text),
+          ),
+      );
+
     const waiting = await this.prisma.assignment.findMany({
       where: { status: 'pending', job: { status: 'assigned' } },
       include: {
@@ -100,7 +119,14 @@ export class AssignService {
       orderBy: { startsAt: 'asc' },
     });
     return {
-      unassigned,
+      unassigned: shown,
+      // The counts and cities cover the whole queue, whatever the filters show.
+      counts: {
+        all: unassigned.length,
+        within48h: unassigned.filter(within(2)).length,
+        week: unassigned.filter(within(7)).length,
+      },
+      cities: [...new Set(unassigned.map((j) => j.city))].sort(),
       flagged: unassigned.filter((j) => j.flagged).length,
       awaitingReply: waiting.map((a) => ({
         id: a.job.id,
@@ -123,6 +149,11 @@ export class AssignService {
     const w = windowOf(job);
     const weekStart = new Date(new Date().setHours(0, 0, 0, 0));
     const weekEnd = new Date(weekStart.getTime() + 7 * 86_400_000);
+    const month = istMonthRange(
+      istDate(job.startsAt ?? new Date()).slice(0, 7),
+    );
+    const monthFrom = new Date(month.from);
+    const monthTo = new Date(month.to);
 
     const people = await this.prisma.user.findMany({
       where: { role: 'reelmaker', active: true, reelmaker: { isNot: null } },
@@ -148,12 +179,13 @@ export class AssignService {
     return people
       .map((p) => {
         const onLeave = w ? (p.leave?.length ?? 0) > 0 : false;
-        const busy = w
-          ? p.assignments.some(
+        const clash = w
+          ? p.assignments.find(
               (a) =>
                 a.jobId !== jobId && a.startsAt < w.end && a.endsAt > w.start,
             )
-          : false;
+          : undefined;
+        const busy = !!clash;
         return {
           id: p.id,
           fullName: p.fullName,
@@ -170,6 +202,11 @@ export class AssignService {
           shootsNext7Days: p.assignments.filter(
             (a) => a.startsAt >= weekStart && a.startsAt < weekEnd,
           ).length,
+          monthMinutes: p.assignments
+            .filter((a) => a.startsAt >= monthFrom && a.startsAt < monthTo)
+            .reduce((s, a) => s + minutesBetween(a.startsAt, a.endsAt), 0),
+          busyFrom: clash?.startsAt ?? null,
+          busyTo: clash?.endsAt ?? null,
         };
       })
       .sort(
@@ -314,39 +351,92 @@ export class AssignService {
     }, TX_OPTIONS);
   }
 
-  reelmakers(includeInactive: boolean) {
-    return this.prisma.user
-      .findMany({
-        where: {
-          role: 'reelmaker',
-          reelmaker: { isNot: null },
-          ...(includeInactive ? {} : { active: true }),
+  /** Reelmakers with what the office needs at a glance: next shoot, hours this month and coming leave. */
+  async reelmakers(q: ReelmakersQueryInput = { include_inactive: false }) {
+    const now = new Date();
+    const month = istMonthRange(istDate(now).slice(0, 7));
+    const from = new Date(month.from);
+    const to = new Date(month.to);
+    const list = await this.prisma.user.findMany({
+      where: {
+        role: 'reelmaker',
+        reelmaker: {
+          is: {
+            ...(q.kind ? { kind: q.kind } : {}),
+            ...(q.city ? { baseCity: q.city } : {}),
+          },
         },
-        select: {
-          id: true,
-          fullName: true,
-          phone: true,
-          active: true,
-          reelmaker: { select: { kind: true, baseCity: true } },
+        ...(q.include_inactive ? {} : { active: true }),
+        ...(q.q ? { fullName: { contains: q.q, mode: 'insensitive' } } : {}),
+      },
+      select: {
+        id: true,
+        fullName: true,
+        phone: true,
+        active: true,
+        reelmaker: { select: { kind: true, baseCity: true } },
+        leave: {
+          where: {
+            endsAt: { gt: now },
+            startsAt: { lt: new Date(now.getTime() + 7 * 86_400_000) },
+          },
+          orderBy: { startsAt: 'asc' },
+          take: 1,
+          select: { startsAt: true },
         },
-        orderBy: { fullName: 'asc' },
-      })
-      .then((list) =>
-        list.map(({ reelmaker, ...u }) => ({
-          ...u,
-          kind: reelmaker!.kind,
-          baseCity: reelmaker!.baseCity,
-        })),
-      );
+        assignments: {
+          where: {
+            status: { in: [...LIVE] },
+            OR: [
+              { startsAt: { gte: from, lt: to } },
+              { startsAt: { gte: now } },
+            ],
+          },
+          orderBy: { startsAt: 'asc' },
+          select: { jobId: true, status: true, startsAt: true, endsAt: true },
+        },
+      },
+      orderBy: { fullName: 'asc' },
+    });
+    const accepted = list.flatMap((u) =>
+      u.assignments.filter(
+        (a) => a.status === 'accepted' && a.startsAt >= from && a.startsAt < to,
+      ),
+    );
+    const extra = await extraMinutes(
+      this.prisma,
+      accepted.map((a) => a.jobId),
+    );
+    return list.map(({ reelmaker, leave, assignments, ...u }) => ({
+      ...u,
+      kind: reelmaker!.kind,
+      baseCity: reelmaker!.baseCity,
+      nextShootAt: assignments.find((a) => a.startsAt >= now)?.startsAt ?? null,
+      monthMinutes: assignments
+        .filter(
+          (a) =>
+            a.status === 'accepted' && a.startsAt >= from && a.startsAt < to,
+        )
+        .reduce(
+          (s, a) =>
+            s +
+            minutesBetween(a.startsAt, a.endsAt) +
+            (extra.get(a.jobId) ?? 0),
+          0,
+        ),
+      leaveFrom: leave[0]?.startsAt ?? null,
+    }));
   }
 
-  leave(q: LeaveQueryInput) {
-    return this.prisma.leave
-      .findMany({
-        where: {
-          ...(q.reelmaker_id ? { reelmakerId: q.reelmaker_id } : {}),
-          ...(q.upcoming ? { endsAt: { gt: new Date() } } : {}),
-        },
+  /** Upcoming or past leave, with the number in each for the tabs. */
+  async leave(q: LeaveQueryInput) {
+    const now = new Date();
+    const who = q.reelmaker_id ? { reelmakerId: q.reelmaker_id } : {};
+    const upcoming = { ...who, endsAt: { gt: now } };
+    const past = { ...who, endsAt: { lte: now } };
+    const [rows, upcomingCount, pastCount] = await Promise.all([
+      this.prisma.leave.findMany({
+        where: q.when === 'past' ? past : upcoming,
         select: {
           id: true,
           reelmakerId: true,
@@ -354,17 +444,31 @@ export class AssignService {
           endsAt: true,
           note: true,
           createdAt: true,
+          createdById: true,
           reelmaker: { select: { fullName: true } },
         },
-        orderBy: { startsAt: 'asc' },
+        orderBy: { startsAt: q.when === 'past' ? 'desc' : 'asc' },
         take: 300,
-      })
-      .then((rows) =>
-        rows.map(({ reelmaker, ...l }) => ({
-          ...l,
-          fullName: reelmaker.fullName,
-        })),
-      );
+      }),
+      this.prisma.leave.count({ where: upcoming }),
+      this.prisma.leave.count({ where: past }),
+    ]);
+    const authors = new Map(
+      (
+        await this.prisma.user.findMany({
+          where: { id: { in: rows.flatMap((r) => r.createdById ?? []) } },
+          select: { id: true, fullName: true },
+        })
+      ).map((u) => [u.id, u.fullName]),
+    );
+    return {
+      items: rows.map(({ reelmaker, createdById, ...l }) => ({
+        ...l,
+        fullName: reelmaker.fullName,
+        addedByName: authors.get(createdById ?? '') ?? null,
+      })),
+      counts: { upcoming: upcomingCount, past: pastCount },
+    };
   }
 
   /** Leave over a booked shoot is refused, so Operations resolves the shoot first. */

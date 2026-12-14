@@ -42,6 +42,19 @@ export class JobsController {
     return this.jobs.list(user, q);
   }
 
+  /** Declared before jobs/:id so "counts" is not read as an id. */
+  @Get('jobs/counts')
+  @Can(AccessPolicy, 'listJobs')
+  counts(@CurrentUser() user: AuthUser) {
+    return this.jobs.counts(user);
+  }
+
+  @Get('jobs/:id/activity')
+  @Can(AccessPolicy, 'listJobs')
+  activity(@CurrentUser() user: AuthUser, @Param('id', uuid()) id: string) {
+    return this.jobs.activity(user, id);
+  }
+
   @Post('jobs')
   @Can(AccessPolicy, 'createJob')
   create(

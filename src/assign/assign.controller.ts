@@ -10,7 +10,6 @@ import {
 } from '@nestjs/common';
 import { CurrentUser } from '../auth/decorators.js';
 import { Can } from '@nestjs/authorization';
-import { z } from 'zod';
 import { AccessPolicy } from '../access/access.policy.js';
 import type { AuthUser } from '../common/types.js';
 import {
@@ -18,6 +17,10 @@ import {
   CancelAssignment,
   LeaveInput,
   LeaveQuery,
+  QueueQuery,
+  ReelmakersQuery,
+  type ReelmakersQueryInput,
+  type QueueQueryInput,
   type AssignJobInput,
   type CancelAssignmentInput,
   type LeaveInputT,
@@ -26,12 +29,6 @@ import {
 import { AssignService } from './assign.service.js';
 
 const uuid = () => new ParseUUIDPipe();
-const IncludeInactive = z.object({
-  include_inactive: z
-    .enum(['true', 'false'])
-    .optional()
-    .transform((v) => v === 'true'),
-});
 
 @Controller()
 export class AssignController {
@@ -39,8 +36,8 @@ export class AssignController {
 
   @Get('assign/queue')
   @Can(AccessPolicy, 'assignWork')
-  queue() {
-    return this.assign.queue();
+  queue(@Query({ schema: QueueQuery }) q: QueueQueryInput) {
+    return this.assign.queue(q);
   }
 
   @Get('jobs/:id/candidates')
@@ -72,10 +69,8 @@ export class AssignController {
 
   @Get('reelmakers')
   @Can(AccessPolicy, 'viewReelmakers')
-  reelmakers(
-    @Query({ schema: IncludeInactive }) q: { include_inactive: boolean },
-  ) {
-    return this.assign.reelmakers(q.include_inactive);
+  reelmakers(@Query({ schema: ReelmakersQuery }) q: ReelmakersQueryInput) {
+    return this.assign.reelmakers(q);
   }
 
   @Get('leave')
