@@ -1,0 +1,81 @@
+# Checks every pull request and every push to dev and main: lint, build, unit tests, then the e2e tests
+# against a real Postgres that lives only for this run (migrated and seeded the way `pnpm db:seed` does).
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [dev, main]
+  workflow_dispatch:
+
+# A newer push to the same branch or pull request cancels the run still going.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: Lint, build, unit and e2e tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: reeload
+          POSTGRES_PASSWORD: reeload
+          POSTGRES_DB: reeload_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U reeload -d reeload_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+
+    env:
+      # The throwaway database above. Nothing in this job reaches a real database, bucket or WhatsApp.
+      DATABASE_URL: postgresql://reeload:reeload@localhost:5432/reeload_ci
+      DIRECT_URL: postgresql://reeload:reeload@localhost:5432/reeload_ci
+
+    steps:
+      - uses: actions/checkout@v5
+
+      # The pnpm version comes from "packageManager" in package.json.
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install (also generates the Prisma client)
+        run: pnpm install --frozen-lockfile
+
+      - name: Lint (oxlint)
+        run: pnpm lint
+
+      - name: Build
+        run: pnpm build
+
+      - name: Unit tests
+        run: pnpm test
+
+      # The app refuses to start without the two signing secrets: make new random ones for this run only.
+      - name: Test-only signing secrets
+        run: |
+          echo "JWT_SECRET=$(openssl rand -base64 48)" >> "$GITHUB_ENV"
+          echo "JWT_REFRESH_SECRET=$(openssl rand -base64 48)" >> "$GITHUB_ENV"
+
+      - name: Migrate the test database
+        run: pnpm db:deploy
+
+      - name: Seed accounts and sample jobs
+        run: node dist/seed/seed.js --sample-jobs
+
+      - name: E2E tests
+        run: pnpm test:e2e
