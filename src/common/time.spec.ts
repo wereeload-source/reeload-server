@@ -3,6 +3,7 @@ import {
   istDate,
   istDayMonth,
   istDayRange,
+  istDayStart,
   istMonthRange,
   istStamp,
 } from './time.js';
@@ -18,6 +19,16 @@ describe('Indian time helpers', () => {
   it('finds the IST day an instant falls on', () => {
     expect(istDate('2026-11-28T18:29:00Z')).toBe('2026-11-28'); // 23:59 IST
     expect(istDate('2026-11-28T18:30:00Z')).toBe('2026-11-29'); // 00:00 IST next day
+  });
+
+  it('starts the day at midnight IST, whatever the server clock says', () => {
+    // 01:00 IST on 15 Dec is still 14 Dec in UTC.
+    expect(istDayStart(new Date('2026-12-14T19:30:00Z')).toISOString()).toBe(
+      '2026-12-14T18:30:00.000Z',
+    );
+    expect(istDayStart(new Date('2026-12-15T18:29:00Z')).toISOString()).toBe(
+      '2026-12-14T18:30:00.000Z',
+    );
   });
 
   it('gives the UTC bounds of an IST day and month', () => {

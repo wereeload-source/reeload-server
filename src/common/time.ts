@@ -32,6 +32,10 @@ export function istMonthRange(month: string): { from: string; to: string } {
 /** Today's IST date. */
 export const istToday = (now: Date = new Date()): string => istDate(now);
 
+/** Midnight IST at the start of the day `now` falls on (not the server's own midnight, which is UTC on Render). */
+export const istDayStart = (now: Date = new Date()): Date =>
+  new Date(istDayRange(istDate(now)).from);
+
 const MONTHS = [
   'Jan',
   'Feb',
