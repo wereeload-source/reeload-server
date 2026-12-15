@@ -37,9 +37,8 @@ Both repos need a commit and a push first (nothing is committed yet). Merge or c
    - Session pooler (port 5432) → `DIRECT_URL`
 3. Project Settings → Data API → turn it **off** (Reeload does not use it).
 4. Create the tables from your computer: in `reeload-server/api`, set `DIRECT_URL` and run `pnpm db:deploy`.
-5. Add the demo accounts (this is a *development* database, so seeding is fine). **Set your own password first**, because this site will be on the internet:
+5. Add the demo accounts (this is a *development* database, so seeding is fine). They start on the starting password `Reeload@123` and must choose their own at first sign-in, so sign in to each one soon, because this site will be on the internet:
    ```powershell
-   $env:SEED_PASSWORD = "<a password only you know>"
    pnpm db:seed
    ```
    It needs the same env as the API (`DATABASE_URL`, `JWT_SECRET`, `JWT_REFRESH_SECRET`) in `.env`. Use a **separate `.env` or inline variables** so your local `.env` keeps pointing at the local database.
@@ -56,7 +55,7 @@ Both repos need a commit and a push first (nothing is committed yet). Merge or c
 
 ## Step 4: Render (API)
 
-**Fastest way:** the repo has a `render.yaml` blueprint. In Render choose New → Blueprint, pick the `reeload-server` repo, and fill in the values it asks for (`DATABASE_URL` and `DIRECT_URL`: the pooled and direct connection strings of your Postgres, for example Neon; `JWT_SECRET`, `JWT_REFRESH_SECRET`, `HASH_PEPPER`, `FRONTEND_URL`, `SEED_PASSWORD`). It creates the API with everything else set, and on each start creates or updates the tables and adds any missing demo account (with your `SEED_PASSWORD`; existing accounts are never overwritten, and no sample jobs are added), so Step 2.4 is not needed on this route. The manual settings are below if you prefer them.
+**Fastest way:** the repo has a `render.yaml` blueprint. In Render choose New → Blueprint, pick the `reeload-server` repo, and fill in the values it asks for (`DATABASE_URL` and `DIRECT_URL`: the pooled and direct connection strings of your Postgres, for example Neon; `JWT_SECRET`, `JWT_REFRESH_SECRET`, `HASH_PEPPER`, `FRONTEND_URL`). It creates the API with everything else set, and on each start creates or updates the tables and adds any missing demo account (on `Reeload@123`, to be changed at first sign-in; existing accounts are never overwritten, and no sample jobs are added), so Step 2.4 is not needed on this route. The manual settings are below if you prefer them.
 
 New **Web Service** from the `reeload-server` repo.
 - Root directory: `api`
@@ -132,6 +131,6 @@ cd reeload-client;       pnpm lint;  pnpm typecheck; pnpm test; pnpm build
 - Render's free API sleeps: expect a slow first request after idle time. Open `/health` before a demo.
 - Supabase pauses an unused free project: resume it from the dashboard.
 - `CHECKIN_TEST_CODE=111111` lets anyone who knows it pass the check-in code screen. Keep real client data out of this environment.
-- The demo logins are public knowledge unless you set `SEED_PASSWORD` (Step 2.5).
-- Existing demo accounts keep their old password when the seed runs again. To give them the current `SEED_PASSWORD`, set `SEED_RESET_PASSWORDS=true` for one deploy, then remove it.
+- The demo logins start on the public starting password `Reeload@123` until each person chooses their own at first sign-in.
+- Existing demo accounts keep their password when the seed runs again. To put them back on `Reeload@123` (each must then choose a new one), set `SEED_RESET_PASSWORDS=true` for one deploy, then remove it.
 - WhatsApp, backups and production mode are deliberately left for GO-LIVE.
